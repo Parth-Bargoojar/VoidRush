@@ -16,7 +16,8 @@
     "e2e": "npm run build && tsx scripts/browser-qa.ts",
     "e2e:mobile": "npm run build && tsx scripts/mobile-qa.ts",
     "icons": "tsx scripts/generate-icons.ts",
-    "e2e:pwa": "npm run build && tsx scripts/pwa-qa.ts"
+    "e2e:pwa": "npm run build && tsx scripts/pwa-qa.ts",
+    "e2e:gamepad": "npm run build && tsx scripts/gamepad-qa.ts"
   },
   "dependencies": {
     "lucide-react": "^0.469.0",

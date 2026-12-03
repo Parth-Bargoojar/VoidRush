@@ -16,6 +16,8 @@ interface MainMenuProps {
   touch: boolean;
   /** Tilt steers: the hint describes tilting instead of the joystick. */
   tilt: boolean;
+  /** A game controller is connected: the hint describes its buttons. */
+  gamepad?: boolean;
   /** A short line about the controls, e.g. why tilt is not in use. */
   controlNote?: string | null;
   /** The half of the screen the joystick answers on. */
@@ -31,6 +33,7 @@ export function MainMenu({
   stats,
   touch,
   tilt,
+  gamepad = false,
   controlNote = null,
   side,
   onPlay,
@@ -129,6 +132,10 @@ export function MainMenu({
         <p className="caption menu__hint">
           {tilt ? (
             'Tilt to steer · Tap ❚❚ to pause'
+          ) : gamepad ? (
+            <>
+              Left stick or D-pad to steer · <kbd>Start</kbd> to pause
+            </>
           ) : touch ? (
             `Drag on the ${side} to steer · Tap ❚❚ to pause`
           ) : (

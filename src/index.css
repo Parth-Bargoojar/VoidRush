@@ -177,6 +177,13 @@ body[data-state='PLAYING'] * {
   outline-offset: 2px;
 }
 
+/* Controller navigation moves focus from script, which browsers do not always
+   mark :focus-visible, so it gets the same ring explicitly. */
+body[data-input='gamepad'] :focus:not(canvas) {
+  outline: 2px solid var(--color-white);
+  outline-offset: 2px;
+}
+
 .boot {
   display: flex;
   flex-direction: column;

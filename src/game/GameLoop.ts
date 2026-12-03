@@ -18,6 +18,11 @@ export interface LoopCallbacks {
   publish: () => void;
   /** True while the simulation should advance; false when paused or in a menu. */
   shouldStep: () => boolean;
+  /**
+   * Optional: samples polled input (game controllers) once per frame, before
+   * any step, so steering is never a frame stale. Runs while paused as well.
+   */
+  poll?: () => void;
 }
 
 export class GameLoop {
@@ -63,6 +68,8 @@ export class GameLoop {
   private readonly frame = (): void => {
     if (!this.running) return;
     this.handle = requestAnimationFrame(this.frame);
+
+    this.callbacks.poll?.();
 
     const time = now();
     const elapsed = (time - this.lastTime) / 1000;

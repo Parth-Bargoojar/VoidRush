@@ -21,6 +21,7 @@ import {
   TOUCH_CONTROL_MODES,
 } from '../persistence/SettingsStorage';
 import type { ControlInfo, Settings, TiltStatus } from '../types';
+import type { GamepadInfo } from '../app/AppState';
 import { hapticsSupported } from './device';
 import { Modal } from './Modal';
 
@@ -30,6 +31,8 @@ interface SettingsMenuProps {
   touch: boolean;
   /** Which source steers and how tilt is doing. */
   control: ControlInfo;
+  /** Whether a game controller is connected, and whether it can rumble. */
+  gamepad?: GamepadInfo;
   onChange: (patch: Partial<Settings>) => void;
   /** Asks for motion access (iOS) or retries a silent sensor. A user gesture. */
   onEnableTilt: () => void;
@@ -207,6 +210,7 @@ export function SettingsMenu({
   settings,
   touch,
   control,
+  gamepad,
   onChange,
   onEnableTilt,
   onRecalibrate,
@@ -226,7 +230,8 @@ export function SettingsMenu({
     setTab(next);
   };
 
-  const canVibrate = hapticsSupported();
+  // Phones vibrate; on desktop a connected controller with rumble does.
+  const canVibrate = hapticsSupported() || Boolean(gamepad?.rumble);
   const tiltSteering = control.active === 'tilt';
   const canEnableTilt =
     control.status === 'needs-permission' ||
@@ -505,7 +510,11 @@ export function SettingsMenu({
                   />
                   <Switch
                     label="Vibration"
-                    hint={canVibrate ? 'Pulses on near misses and impacts.' : 'Not supported on this device.'}
+                    hint={
+                      canVibrate
+                        ? 'Pulses on near misses and impacts. Also rumbles a connected controller.'
+                        : 'Not supported on this device.'
+                    }
                     checked={settings.haptics && canVibrate}
                     disabled={!canVibrate}
                     onChange={(haptics) => onChange({ haptics })}
@@ -537,6 +546,55 @@ export function SettingsMenu({
                         <span>Pause · back</span>
                       </li>
                     </ul>
+                  </Section>
+                )}
+
+                {(!control.touchPrimary || gamepad?.connected) && (
+                  <Section title="Controller">
+                    <ul className="keymap">
+                      <li>
+                        <span className="keymap__keys">
+                          <kbd>Left stick</kbd>
+                          <span className="keymap__or">or</span>
+                          <kbd>D-pad</kbd>
+                        </span>
+                        <span>Steer · move</span>
+                      </li>
+                      <li>
+                        <span className="keymap__keys">
+                          <kbd>A</kbd>
+                          <span className="keymap__or">/</span>
+                          <kbd>✕</kbd>
+                        </span>
+                        <span>Select</span>
+                      </li>
+                      <li>
+                        <span className="keymap__keys">
+                          <kbd>B</kbd>
+                          <span className="keymap__or">/</span>
+                          <kbd>○</kbd>
+                        </span>
+                        <span>Back</span>
+                      </li>
+                      <li>
+                        <span className="keymap__keys">
+                          <kbd>Start</kbd>
+                        </span>
+                        <span>Pause · resume</span>
+                      </li>
+                      <li>
+                        <span className="keymap__keys">
+                          <kbd>LB</kbd>
+                          <kbd>RB</kbd>
+                        </span>
+                        <span>Switch tab</span>
+                      </li>
+                    </ul>
+                    <p className="field__hint">
+                      {gamepad?.connected
+                        ? 'Controller connected.'
+                        : 'Connect a controller and press any button to use it.'}
+                    </p>
                   </Section>
                 )}
               </>

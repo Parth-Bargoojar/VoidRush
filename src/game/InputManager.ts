@@ -4,6 +4,7 @@
  *   InputManager
  *   ├── keyboard (held keys, here)
  *   ├── touch joystick (analog, pushed in through `setAxis`)
+ *   ├── game controller (analog, pushed in through `setGamepadAxis`)
  *   └── tilt (analog, an AnalogSource polled in `update`)
  *            ↓
  *   InputState → readSteering → { horizontal, vertical } → stepPlayer
@@ -70,6 +71,8 @@ export class InputManager {
 
   private touchX = 0;
   private touchY = 0;
+  private gamepadX = 0;
+  private gamepadY = 0;
   private tilt: AnalogSource | null = null;
   private tiltEnabled = false;
 
@@ -112,6 +115,8 @@ export class InputManager {
     this.state.right = false;
     this.touchX = 0;
     this.touchY = 0;
+    this.gamepadX = 0;
+    this.gamepadY = 0;
     this.tilt?.resetOutput();
     this.state.axisX = 0;
     this.state.axisY = 0;
@@ -121,6 +126,19 @@ export class InputManager {
   setAxis(x: number, y: number): void {
     this.touchX = Number.isFinite(x) ? clamp(x, -1, 1) : 0;
     this.touchY = Number.isFinite(y) ? clamp(y, -1, 1) : 0;
+    this.compose();
+  }
+
+  /**
+   * Analog steering from a physical controller, each component in [-1, 1],
+   * +Y up. Set once per frame by the poller; unchanged values cost nothing.
+   */
+  setGamepadAxis(x: number, y: number): void {
+    const nextX = Number.isFinite(x) ? clamp(x, -1, 1) : 0;
+    const nextY = Number.isFinite(y) ? clamp(y, -1, 1) : 0;
+    if (nextX === this.gamepadX && nextY === this.gamepadY) return;
+    this.gamepadX = nextX;
+    this.gamepadY = nextY;
     this.compose();
   }
 
@@ -152,8 +170,8 @@ export class InputManager {
   }
 
   private compose(): void {
-    let x = this.touchX;
-    let y = this.touchY;
+    let x = this.touchX + this.gamepadX;
+    let y = this.touchY + this.gamepadY;
     if (this.tiltEnabled && this.tilt) {
       x += this.tilt.x;
       y += this.tilt.y;

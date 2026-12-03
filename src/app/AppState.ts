@@ -14,6 +14,7 @@
 import { AudioEngine } from '../audio/AudioEngine';
 import type { SoundId } from '../config/AudioConfig';
 import { CAMERA, MOVEMENT } from '../config/GameConfig';
+import { GAMEPAD } from '../config/GamepadConfig';
 import { NEAR_MISS_REWARD } from '../config/ScoreConfig';
 import { Game } from '../game/Game';
 import { GameLoop } from '../game/GameLoop';
@@ -21,6 +22,7 @@ import { GameStateMachine, type GameAction } from '../game/GameStateMachine';
 import { InputManager } from '../game/InputManager';
 import { detectTouchPrimary, resolveControlMode, tiltUsable } from '../input/ControlMode';
 import { GyroscopeInput } from '../input/GyroscopeInput';
+import { GamepadInput, type GamepadAction } from '../input/GamepadInput';
 import type { CalibrationResult } from '../input/tilt';
 import { buildRunStats, mergeStats } from '../game/RunStats';
 import { Renderer, RendererError } from '../rendering/Renderer';
@@ -51,6 +53,20 @@ export interface AppListener {
   onFatal: (message: string) => void;
   /** Control mode, tilt status or calibration changed. Low frequency. */
   onControlChange: (info: ControlInfo) => void;
+  /**
+   * A controller button or direction was pressed outside a run. The screens
+   * own focus, so menu navigation is handled in the UI layer.
+   */
+  onGamepadAction?: (action: GamepadAction) => void;
+  /** A controller was connected or disconnected. Low frequency. */
+  onGamepadChange?: (info: GamepadInfo) => void;
+}
+
+export interface GamepadInfo {
+  /** At least one controller is connected. */
+  connected: boolean;
+  /** At least one connected controller can rumble. */
+  rumble: boolean;
 }
 
 /** Reads `?seed=` so a run can be reproduced exactly. */
@@ -68,6 +84,8 @@ export class VoidrushApp {
   readonly audio = new AudioEngine();
   /** Tilt steering. Created on load but never asks for permission on its own. */
   readonly tilt = new GyroscopeInput();
+  /** Physical controllers. Polled once per frame by the loop; owns no listeners. */
+  readonly gamepad = new GamepadInput();
 
   private renderer: Renderer | null = null;
   private readonly machine: GameStateMachine;
@@ -85,6 +103,7 @@ export class VoidrushApp {
   private firstTouchHandler: (() => void) | null = null;
   private readonly touchPrimary = detectTouchPrimary();
   private control: ControlInfo;
+  private gamepadInfo: GamepadInfo = { connected: false, rumble: false };
   private seedOverride: number | null;
   private runSeed = 1;
   private disposed = false;
@@ -124,6 +143,7 @@ export class VoidrushApp {
       // settings and its credits also steps, because an IDLE step does nothing
       // but advance the slow background drift [PRD 30, Screen 1].
       shouldStep: () => this.machine.state === 'PLAYING' || this.game.phase === 'IDLE',
+      poll: () => this.pollGamepad(),
     });
 
     this.control = {
@@ -289,6 +309,40 @@ export class VoidrushApp {
    * Frame
    * -------------------------------------------------------------- */
 
+  /**
+   * Reads the controllers once per frame. In a run the stick and D-pad steer
+   * and Start pauses; everywhere else every press goes to the screens, which
+   * move focus and press buttons exactly as a mouse or keyboard would. A
+   * controller fault must never take the game down, so it fails soft.
+   */
+  private pollGamepad(): void {
+    if (!this.input) return;
+    try {
+      const frame = this.gamepad.poll(now());
+      const playing = this.machine.state === 'PLAYING';
+      this.input.setGamepadAxis(playing ? frame.x : 0, playing ? frame.y : 0);
+
+      if (
+        frame.connected > 0 !== this.gamepadInfo.connected ||
+        frame.rumble !== this.gamepadInfo.rumble
+      ) {
+        this.gamepadInfo = { connected: frame.connected > 0, rumble: frame.rumble };
+        this.listener?.onGamepadChange?.(this.gamepadInfo);
+      }
+
+      for (const action of frame.actions) {
+        if (this.machine.state === 'PLAYING') {
+          if (action === 'start') this.pause();
+        } else {
+          this.listener?.onGamepadAction?.(action);
+        }
+      }
+    } catch (error) {
+      console.error('VOIDRUSH: controller input failed:', error);
+      this.input.setGamepadAxis(0, 0);
+    }
+  }
+
   private safeStep(dt: number): void {
     try {
       // Sensor events only recorded state; smoothing advances here, with the step.
@@ -344,11 +398,14 @@ export class VoidrushApp {
   /** Short vibrations for the events a player feels rather than watches. */
   private haptic(id: SoundId): void {
     if (!this.settings.haptics) return;
+    if (id !== 'COLLISION' && id !== 'NEAR_MISS') return;
+    // Controller rumble, on pads that support it.
+    if (this.gamepadInfo.rumble) {
+      this.gamepad.rumble(id === 'COLLISION' ? GAMEPAD.RUMBLE_COLLISION : GAMEPAD.RUMBLE_NEAR_MISS);
+    }
     if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
-    let pattern: number | readonly number[];
-    if (id === 'COLLISION') pattern = HAPTIC_COLLISION;
-    else if (id === 'NEAR_MISS') pattern = HAPTIC_NEAR_MISS_MS;
-    else return;
+    const pattern: number | readonly number[] =
+      id === 'COLLISION' ? HAPTIC_COLLISION : HAPTIC_NEAR_MISS_MS;
     try {
       navigator.vibrate(pattern as number | number[]);
     } catch {
@@ -388,7 +445,11 @@ export class VoidrushApp {
   private transition(action: GameAction): void {
     const before = this.machine.state;
     const after = this.machine.dispatch(action);
-    if (after !== before) this.listener?.onStateChange(after);
+    if (after !== before) {
+      // A stick or D-pad held into a new screen must be let go before it acts.
+      this.gamepad.suppressHeld();
+      this.listener?.onStateChange(after);
+    }
   }
 
   /** Audio may only start from a user gesture, so every command routes here. */
@@ -685,6 +746,7 @@ export class VoidrushApp {
       control: this.control.active,
       tiltStatus: this.control.status,
       tiltCalibrated: this.control.calibrated ? 1 : 0,
+      gamepads: this.gamepadInfo.connected ? 1 : 0,
     };
   }
 }

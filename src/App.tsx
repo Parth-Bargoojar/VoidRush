@@ -7,7 +7,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { VoidrushApp } from './app/AppState';
+import { VoidrushApp, type GamepadInfo } from './app/AppState';
+import type { GamepadAction } from './input/GamepadInput';
 import { DEFAULT_STATS } from './persistence/ScoreStorage';
 import { DEFAULT_SETTINGS } from './persistence/SettingsStorage';
 import { Credits } from './ui/Credits';
@@ -19,6 +20,7 @@ import { RotateHint } from './ui/RotateHint';
 import { SettingsMenu } from './ui/SettingsMenu';
 import { TouchControls } from './ui/TouchControls';
 import { CalibrationOverlay } from './ui/CalibrationOverlay';
+import { activate, closeTopDialog, cycleTab, navigate } from './ui/gamepadNav';
 import { usePwa } from './pwa/pwa';
 import { UpdateBanner } from './pwa/UpdateBanner';
 import {
@@ -34,7 +36,7 @@ import type { ControlInfo, GameState, PersistedStats, RunStats, Settings } from 
 import './ui/ui.css';
 
 const CANVAS_LABEL =
-  'VOIDRUSH gameplay area. Use W A S D, device tilt or the on-screen joystick to move through incoming obstacles. Press Escape or the pause button to pause.';
+  'VOIDRUSH gameplay area. Use W A S D, a game controller, device tilt or the on-screen joystick to move through incoming obstacles. Press Escape, Start or the pause button to pause.';
 
 /** What happens once tilt calibration finishes. */
 type AfterCalibration = 'start' | 'resume' | 'return';
@@ -45,6 +47,8 @@ const INITIAL_CONTROL: ControlInfo = Object.freeze({
   calibrated: false,
   touchPrimary: false,
 });
+
+const NO_GAMEPAD: GamepadInfo = Object.freeze({ connected: false, rumble: false });
 
 export function App(): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -58,7 +62,13 @@ export function App(): JSX.Element {
   const [control, setControl] = useState<ControlInfo>(INITIAL_CONTROL);
   const [calibration, setCalibration] = useState<AfterCalibration | null>(null);
   const [rotateDismissed, setRotateDismissed] = useState(false);
+  const [gamepad, setGamepad] = useState<GamepadInfo>(NO_GAMEPAD);
   const [, setMountTick] = useState(0);
+  // Read by the controller handler, which is registered once at mount.
+  const calibrationRef = useRef<AfterCalibration | null>(null);
+  useEffect(() => {
+    calibrationRef.current = calibration;
+  }, [calibration]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -67,6 +77,51 @@ export function App(): JSX.Element {
     const app = new VoidrushApp();
     appRef.current = app;
 
+    /**
+     * Controller presses outside a run. They drive the screens the way a
+     * keyboard does: move focus, press the focused button, close the dialog.
+     */
+    const onGamepadAction = (action: GamepadAction): void => {
+      // Controller focus is moved from script, so mark it for the focus ring.
+      document.body.dataset.input = 'gamepad';
+      const calibrating = calibrationRef.current !== null;
+      switch (action) {
+        case 'up':
+        case 'down':
+        case 'left':
+        case 'right': {
+          const before = document.activeElement;
+          if (navigate(action) && document.activeElement !== before && canHover()) {
+            app.playSound('UI_HOVER');
+          }
+          break;
+        }
+        case 'confirm':
+          activate();
+          break;
+        case 'back':
+          // Close the topmost dialog through its own close button; otherwise
+          // behave exactly like Escape (which does nothing on the main menu
+          // or the results screen).
+          if (!closeTopDialog() && !calibrating) app.handleEscape();
+          break;
+        case 'start': {
+          const resume = document.querySelector<HTMLElement>('.pause-actions__resume');
+          if (!calibrating && app.state === 'PAUSED' && resume) resume.click();
+          else if (!calibrating && (app.state === 'SETTINGS' || app.state === 'CREDITS')) {
+            if (!closeTopDialog()) app.handleEscape();
+          } else activate();
+          break;
+        }
+        case 'prevTab':
+          cycleTab(-1);
+          break;
+        case 'nextTab':
+          cycleTab(1);
+          break;
+      }
+    };
+
     const ok = app.mount(canvas, {
       onStateChange: setState,
       onSettingsChange: setSettings,
@@ -74,6 +129,8 @@ export function App(): JSX.Element {
       onRunEnd: setResults,
       onFatal: setFatal,
       onControlChange: setControl,
+      onGamepadAction,
+      onGamepadChange: setGamepad,
     });
     // Force one render so the screens can read the now-mounted controller.
     setMountTick((tick) => tick + 1);
@@ -119,6 +176,19 @@ export function App(): JSX.Element {
   useEffect(() => {
     document.body.dataset.state = state;
   }, [state]);
+
+  // The controller focus ring stays until the mouse, touch or keyboard is used.
+  useEffect(() => {
+    const clear = (): void => {
+      if (document.body.dataset.input) delete document.body.dataset.input;
+    };
+    window.addEventListener('pointerdown', clear, true);
+    window.addEventListener('keydown', clear, true);
+    return () => {
+      window.removeEventListener('pointerdown', clear, true);
+      window.removeEventListener('keydown', clear, true);
+    };
+  }, []);
 
   // On a touchscreen, mouseenter fires as part of a tap and would double every
   // click sound, so hover feedback is only for real hovering pointers.
@@ -224,6 +294,7 @@ export function App(): JSX.Element {
           stats={stats}
           touch={showTouchControls}
           tilt={tiltSteering}
+          gamepad={gamepad.connected}
           controlNote={controlNote}
           side={settings.joystickSide}
           onPlay={click((instance) => {
@@ -274,6 +345,7 @@ export function App(): JSX.Element {
           settings={settings}
           touch={touchDetected}
           control={control}
+          gamepad={gamepad}
           onChange={(patch) => appRef.current?.updateSettings(patch)}
           onEnableTilt={click((instance) => void instance.enableTilt())}
           onRecalibrate={click((instance) => {
