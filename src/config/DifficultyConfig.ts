@@ -29,6 +29,12 @@ export const DIFFICULTY = frozen({
    */
   GAP_SECONDS_START: 0.95,
   GAP_SECONDS_END: 0.62,
+  /**
+   * Seconds of clear flight before the first obstacle reaches the player:
+   * long enough to settle on the controls (about three opening gaps), short
+   * enough that the run gets going at once.
+   */
+  FIRST_OBSTACLE_SECONDS: 3,
   /** [PRD] Initial minimum spacing 25-35 units; never below the floor. */
   SPACING_MIN: 26,
   SPACING_MAX: 140,

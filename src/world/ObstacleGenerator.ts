@@ -13,7 +13,7 @@
  * the fallback's opening is widened to cover the whole region they could be in.
  */
 
-import { TYPE_WEIGHTS } from '../config/DifficultyConfig';
+import { DIFFICULTY, TYPE_WEIGHTS } from '../config/DifficultyConfig';
 import { LARGEST_REQUIRED_OPENING } from '../config/ArchetypeConfig';
 import { GENERATION, MOVEMENT, WORLD } from '../config/GameConfig';
 import type { DifficultyManager } from '../game/DifficultyManager';
@@ -90,9 +90,9 @@ export class ObstacleGenerator {
     this.prevSlackX = 0;
     this.prevSlackY = 0;
     this.prevTCross = 0;
-    // The first obstacle is a full spacing beyond the spawn plane, so the run
-    // opens with clear air rather than an immediate wall.
-    this.nextZeroDistance = Math.abs(WORLD.SPAWN_Z);
+    // The run opens with a short stretch of clear air, measured in seconds of
+    // flight rather than distance so it reads the same whatever the speed.
+    this.nextZeroDistance = this.difficulty.distanceAt(DIFFICULTY.FIRST_OBSTACLE_SECONDS);
     this.nextId = 1;
     this.stats.generated = 0;
     this.stats.fallbacks = 0;

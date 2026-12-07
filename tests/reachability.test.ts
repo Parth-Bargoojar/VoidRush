@@ -4,9 +4,13 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { DIFFICULTY } from '../src/config/DifficultyConfig';
 import { GENERATION, MOVEMENT, WORLD } from '../src/config/GameConfig';
 import { DifficultyManager } from '../src/game/DifficultyManager';
-import { ALL_OBSTACLE_TYPES } from '../src/obstacles/ObstacleFactory';
+import { effectiveLateralSpeed } from '../src/game/Player';
+import { ALL_OBSTACLE_TYPES, ObstacleFactory } from '../src/obstacles/ObstacleFactory';
+import { Rng } from '../src/utils/Random';
+import { ObstacleGenerator } from '../src/world/ObstacleGenerator';
 import { validateReachability } from '../src/obstacles/ReachabilityValidator';
 import { OPENING_BOUND } from '../src/obstacles/shapes';
 import type { ObstacleType } from '../src/types';
@@ -16,6 +20,27 @@ const SEEDS = 50;
 const PER_SEED = 400;
 
 describe('reachability validator', () => {
+  it('opens the run with a short lead-in whose first obstacle is proved at every sensitivity', () => {
+    const difficulty = new DifficultyManager();
+    for (const sensitivity of [MOVEMENT.SENSITIVITY_MIN, 1]) {
+      for (let seed = 1; seed <= SEEDS; seed += 1) {
+        const factory = new ObstacleFactory();
+        const rng = new Rng(seed * 104_729);
+        const generator = new ObstacleGenerator(factory, difficulty, rng);
+        generator.reset(rng, effectiveLateralSpeed(sensitivity));
+
+        const first = generator.generate();
+        expect(first.tCross).toBeCloseTo(DIFFICULTY.FIRST_OBSTACLE_SECONDS, 9);
+        // Clear of the opening frames, yet nowhere near the old 12 s wait.
+        expect(first.zeroDistance).toBeGreaterThan(DIFFICULTY.SPACING_MIN * 2);
+        expect(first.zeroDistance).toBeLessThan(Math.abs(WORLD.SPAWN_Z));
+        expect(generator.lastUsedFallback).toBe(false);
+        expect(validateReachability(first, first.tCross, generator.lastRequest!).ok).toBe(true);
+        factory.release(first);
+      }
+    }
+  });
+
   it('proves every committed obstacle passable across 20,000 obstacles and 50 seeds', () => {
     let total = 0;
     let fallbacks = 0;
