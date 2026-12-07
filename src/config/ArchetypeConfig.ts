@@ -154,9 +154,12 @@ export const SERPENT = frozen({
   /** Straight sections at the mouth and at the exit. */
   ENTRY_STRAIGHT: 2,
   EXIT_STRAIGHT: 2,
-  /** Bore half-extent across the difficulty range. */
-  BORE_START: 2.8,
-  BORE_END: LARGEST_REQUIRED_OPENING + 0.2,
+  /**
+   * Bore half-extent across the difficulty range: roomy enough to steer in
+   * without scraping, with the drift still asking for real tracking.
+   */
+  BORE_START: 3.3,
+  BORE_END: LARGEST_REQUIRED_OPENING + 0.7,
   /**
    * How much further the bore drifts than a straight line could absorb. A line
    * fits through mouth and exit while the drift is at most 2 (bore - radius).

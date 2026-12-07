@@ -12,6 +12,7 @@
 
 import { Color, Fog, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { CAMERA, RENDER, WORLD } from '../config/GameConfig';
+import { TUNNEL } from '../config/TunnelConfig';
 import { VISUAL } from '../config/VisualConfig';
 import type { Game } from '../game/Game';
 import { clamp } from '../utils/MathUtils';
@@ -20,7 +21,7 @@ import { createTunnelShape } from '../world/TunnelProfile';
 import { CameraController } from './CameraController';
 import { disposeGeometries } from './Geometries';
 import { FAR_LIGHT_DEPTH, Lighting, NEAR_LIGHT_DEPTH } from './Lighting';
-import { MATERIAL_COUNT, disposeMaterials } from './Materials';
+import { MATERIAL_COUNT, disposeMaterials, setTunnelBreath } from './Materials';
 import { PostProcessing } from './PostProcessing';
 import { blendPalettes, paletteForTier, type ResolvedPalette } from './Palettes';
 import { ObstacleView, TunnelView } from './WorldView';
@@ -46,6 +47,14 @@ const DOWNGRADE_PATH: Readonly<Record<QualityLevel, QualityLevel | null>> = {
   medium: 'low',
   low: null,
 };
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
 
 export class RendererError extends Error {
   constructor(message: string) {
@@ -78,6 +87,14 @@ export class Renderer {
 
   private readonly nearLightShape = createTunnelShape();
   private readonly farLightShape = createTunnelShape();
+
+  /**
+   * Real time driving the tunnel's breath. It keeps running behind the menu
+   * and the pause screen, so the tube always looks alive. Visual only.
+   */
+  private breathClock = 0;
+  /** The breath is held still for players who ask the OS for reduced motion. */
+  private readonly breathAmplitude = prefersReducedMotion() ? 0 : TUNNEL.BREATH_AMPLITUDE;
 
   private frameSamples: number[] = [];
   private downgraded = false;
@@ -232,6 +249,9 @@ export class Renderer {
     this.repaintRequested = false;
 
     this.tunnelView.sync(game.world.tunnel.segments, distance, this.palette, repaint);
+    // Wrapped well before float precision could matter; the breath is periodic in it.
+    this.breathClock = (this.breathClock + Math.max(0, dt)) % (TUNNEL.BREATH_PERIOD * 1000);
+    setTunnelBreath(this.breathClock, distance, this.breathAmplitude);
     const profile = game.world.tunnel.profile;
     this.lighting.placeLights(
       profile.sample(distance + NEAR_LIGHT_DEPTH, this.nearLightShape),

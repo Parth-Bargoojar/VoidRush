@@ -72,7 +72,7 @@ describe('[PRD Screen 1] menu background', () => {
     game.returnToMenu();
     expect(game.world.tunnel.profile.isMenu).toBe(true);
     const keyframe = game.world.tunnel.profile.keyframe(0);
-    expect(keyframe.halfWidth).toBe(TUNNEL.WIDTH_START);
+    expect(keyframe.radius).toBe(TUNNEL.RADIUS_START);
   });
 });
 

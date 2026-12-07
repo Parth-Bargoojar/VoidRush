@@ -80,7 +80,7 @@ class SegmentView {
       const size = block.depth * 2;
       SCRATCH_POSITION.set(block.x, block.y, block.z);
       SCRATCH_SCALE.set(size, size, size);
-      // [PRD 6] Rolled and chamfered sections turn their blocks about Z.
+      // Each block in the ring is turned about Z to face the tube's axis.
       const rotation =
         block.rot === 0
           ? IDENTITY_QUATERNION

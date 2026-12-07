@@ -20,7 +20,7 @@
 
 - 🎮 **Intuitive Arcade Controls:** WASD / Arrow key steering with smooth inertial response, positional camera lag, and dynamic turn roll.
 - 📱 **Plays on Phones & Tablets:** Steer by tilting the device, with calibration, dead zone, sensitivity and inversion settings. An analog on-screen joystick is the fallback (and an option), with vibration feedback, a safe-area-aware HUD, and a fullscreen / installable web-app mode. Designed for landscape; portrait still plays.
-- 🌀 **Procedural Tunnel Pipeline:** Dynamic cross-section variations (rectangular, polygonal, twisting up to 14°) with seamless segment recycling.
+- 🌀 **Breathing Round Tunnel:** A cylindrical voxel tube that slowly swells and settles like it is breathing, with smooth and rough sections, spiralling guide rails and seamless segment recycling. The wall only ever breathes outward, so it never touches the space you fly in (and it holds still if your device asks for reduced motion).
 - 🚧 **16 Distinct Obstacle Archetypes:**
   - **Static Gate**, **Cross** & **Ring / Bullseye**
   - **Rotating Cross** & **Sweeping Fan**

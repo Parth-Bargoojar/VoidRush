@@ -1,9 +1,11 @@
 /**
  * VOIDRUSH — the tunnel's shape along the run.
  *
- * [PRD 6] The tunnel's width, height, cross-section, roll, wall pattern and
- * light placement are defined at keyframes spaced a few segments apart and
- * eased between them, so the tunnel morphs progressively rather than jumping.
+ * [PRD 6] The tube's radius, surface, roll, wall pattern and light placement
+ * are defined at keyframes spaced a few segments apart and eased between them,
+ * so the tunnel morphs progressively rather than jumping. (Breathing is a
+ * separate, purely visual motion on top of this rest shape; see
+ * `breathOffset`.)
  *
  * A keyframe is a pure function of the run seed, its index and the difficulty
  * at the distance it sits at. The shape at any distance is therefore
@@ -27,17 +29,13 @@ import type { DifficultyTier } from '../types';
 
 /** The tunnel's shape at one point along the run. */
 export interface TunnelShape {
-  /** Half-extent of the side walls' surface from the tunnel axis. */
-  halfWidth: number;
-  /** Half-extent of the floor and ceiling surfaces from the tunnel axis. */
-  halfHeight: number;
-  /** Rotation of the cross-section about the forward axis, in radians. */
+  /** Rest radius of the tube's inner surface, before any block protrudes. */
+  radius: number;
+  /** Rotation of the wall markings (rails, stripes) about the forward axis, in radians. */
   roll: number;
-  /** 0 is rectangular; 1 cuts the corners as far as fairness allows. */
-  chamfer: number;
   /** Extra inward protrusion allowed for irregular walls, in world units. */
   roughness: number;
-  /** Point-light placement, as fractions of the half-extents in [-1, 1]. */
+  /** Point-light placement, as fractions of the radius in [-1, 1]. */
   lightX: number;
   lightY: number;
   /** Wall pattern. Changes only at keyframes, which fall on segment boundaries. */
@@ -63,19 +61,6 @@ export const SECTION_LENGTH = TUNNEL.SECTION_SEGMENTS * WORLD.SEGMENT_LENGTH;
 /** Salts keep this stream independent of the block and obstacle streams. */
 const KEYFRAME_SALT = 0x7a11e5;
 
-/**
- * Largest roll that keeps a cross-section whose nearest inner face sits
- * `innerHalf` from the axis clear of the reachable box. A square of half-size
- * `SAFE_HALF` rotated by θ reaches `SAFE_HALF (cos θ + sin θ)` along a wall
- * normal, so the bound solves that for θ.
- */
-export function allowedRoll(innerHalf: number): number {
-  const k = innerHalf / TUNNEL.SAFE_HALF;
-  if (k <= 1) return 0;
-  if (k >= Math.SQRT2) return Math.PI / 4;
-  return Math.asin(k / Math.SQRT2) - Math.PI / 4;
-}
-
 function pickVariant(r: number): number {
   // Narrow, standard, wide — standard is twice as likely as either extreme.
   if (r < 0.25) return -1;
@@ -96,15 +81,13 @@ function pickCrossSection(r: number): CrossSection {
 
 function createKeyframe(): Keyframe {
   return {
-    halfWidth: TUNNEL.WIDTH_START,
-    halfHeight: TUNNEL.WIDTH_START,
+    radius: TUNNEL.RADIUS_START,
     roll: 0,
-    chamfer: 0,
     roughness: 0,
     lightX: 0,
     lightY: 0,
     pattern: 'SCATTER',
-    crossSection: 'RECT',
+    crossSection: 'SMOOTH',
   };
 }
 
@@ -156,18 +139,17 @@ export class TunnelProfile {
     const rng = mulberry32((this.seed ^ Math.imul(k + 1, 0x85ebca6b) ^ KEYFRAME_SALT) >>> 0);
     // Every draw happens unconditionally, so the stream does not shift when a
     // phase boundary changes which of them are used.
-    const rWidth = rng();
-    const rHeight = rng();
+    const rRadius = rng();
     const rSection = rng();
     const rRoll = rng();
     const rLight = rng();
     const rPattern = rng();
 
-    let base: number = TUNNEL.WIDTH_START;
+    let base: number = TUNNEL.RADIUS_START;
     let tier: DifficultyTier = 'INTRO';
     if (!this.menu) {
       const time = this.difficulty.timeAtDistance(k * SECTION_LENGTH);
-      base = lerp(TUNNEL.WIDTH_START, TUNNEL.WIDTH_END, this.difficulty.normalised(time));
+      base = lerp(TUNNEL.RADIUS_START, TUNNEL.RADIUS_END, this.difficulty.normalised(time));
       tier = this.difficulty.tierAt(time);
     }
 
@@ -177,38 +159,24 @@ export class TunnelProfile {
     out.pattern = WALL_PATTERNS[Math.floor(rPattern * WALL_PATTERNS.length)] ?? 'SCATTER';
 
     if (!TIER_ALLOWS_SHAPE_VARIATION[tier]) {
-      // [PRD 17] INTRO and BUILD: the large rectangular tunnel, no roll.
-      out.halfWidth = base;
-      out.halfHeight = base;
-      out.crossSection = 'RECT';
-      out.chamfer = 0;
+      // [PRD 17] INTRO and BUILD: the roomy smooth tube, no roll.
+      out.radius = base;
+      out.crossSection = 'SMOOTH';
       out.roughness = 0;
       out.roll = 0;
       return;
     }
 
-    out.halfWidth = clamp(
-      base + pickVariant(rWidth) * TUNNEL.VARIANT_STEP,
-      TUNNEL.HALF_MIN,
-      TUNNEL.HALF_MAX,
-    );
-    out.halfHeight = clamp(
-      base + pickVariant(rHeight) * TUNNEL.VARIANT_STEP,
-      TUNNEL.HALF_MIN,
-      TUNNEL.HALF_MAX,
+    out.radius = clamp(
+      base + pickVariant(rRadius) * TUNNEL.VARIANT_STEP,
+      TUNNEL.RADIUS_MIN,
+      TUNNEL.RADIUS_MAX,
     );
     out.crossSection = pickCrossSection(rSection);
-    out.chamfer = out.crossSection === 'POLYGONAL' ? 1 : 0;
     out.roughness = out.crossSection === 'IRREGULAR' ? TUNNEL.IRREGULAR_PROTRUSION : 0;
-
-    // Roll only as far as this keyframe's own dimensions allow, so the
-    // generator's safety guard rarely has to widen anything.
-    const maxProtrusion = WORLD.BLOCK_PROTRUSION + out.roughness;
-    const limit = Math.min(
-      TUNNEL.ROLL_MAX,
-      allowedRoll(Math.min(out.halfWidth, out.halfHeight) - maxProtrusion),
-    );
-    out.roll = (rRoll * 2 - 1) * limit;
+    // A circle looks the same at any roll, so roll costs no clearance: it only
+    // twists the rails and stripes into a slow spiral.
+    out.roll = (rRoll * 2 - 1) * TUNNEL.ROLL_MAX;
   }
 
   /**
@@ -222,10 +190,8 @@ export class TunnelProfile {
     const a = this.keyframe(k);
     const b = this.keyframe(k + 1);
 
-    out.halfWidth = lerp(a.halfWidth, b.halfWidth, t);
-    out.halfHeight = lerp(a.halfHeight, b.halfHeight, t);
+    out.radius = lerp(a.radius, b.radius, t);
     out.roll = lerp(a.roll, b.roll, t);
-    out.chamfer = lerp(a.chamfer, b.chamfer, t);
     out.roughness = lerp(a.roughness, b.roughness, t);
     out.lightX = lerp(a.lightX, b.lightX, t);
     out.lightY = lerp(a.lightY, b.lightY, t);
@@ -236,10 +202,8 @@ export class TunnelProfile {
 
 export function createTunnelShape(): TunnelShape {
   return {
-    halfWidth: TUNNEL.WIDTH_START,
-    halfHeight: TUNNEL.WIDTH_START,
+    radius: TUNNEL.RADIUS_START,
     roll: 0,
-    chamfer: 0,
     roughness: 0,
     lightX: 0,
     lightY: 0,

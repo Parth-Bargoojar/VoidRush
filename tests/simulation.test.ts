@@ -233,7 +233,7 @@ describe('tunnel', () => {
 
   it('builds blocks that stay clear of the player clamp box', () => {
     const pattern: ReturnType<typeof generateSegmentPattern> = [];
-    // Early, mid-run and late segments: rectangular, then rolled and chamfered.
+    // Early, mid-run and late segments: the smooth tube, then rolled and rough.
     for (const index of [3, 60, 400]) {
       generateSegmentPattern(7, index, pattern);
       expect(pattern.length).toBeGreaterThan(0);

@@ -477,8 +477,8 @@ describe('serpent', () => {
         targetY: 0,
         openingHalf: 3,
         difficulty: 1,
-        // 5 units of drift per section, against a bore 4.4 wide.
-        speed: 5.2,
+        // About 5.8 units of drift per section, against a bore 5.4 wide.
+        speed: 4.5,
       },
       new Rng(1),
     );

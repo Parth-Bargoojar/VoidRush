@@ -104,7 +104,7 @@ export class DifficultyManager {
     out.oscillationAmplitude = amplitude;
     out.oscillationFrequency = peakSpeed / (Math.PI * 2 * amplitude);
     // [PRD 17] A large tunnel in INTRO that narrows as the run intensifies.
-    out.tunnelWidth = lerp(TUNNEL.WIDTH_START, TUNNEL.WIDTH_END, d);
+    out.tunnelRadius = lerp(TUNNEL.RADIUS_START, TUNNEL.RADIUS_END, d);
     out.visualIntensity = lerp(
       DIFFICULTY.VISUAL_INTENSITY_START,
       DIFFICULTY.VISUAL_INTENSITY_END,
@@ -127,7 +127,7 @@ export function createDifficultyState(): DifficultyState {
     rotationSpeed: DIFFICULTY.ROTATION_SPEED_START,
     oscillationAmplitude: DIFFICULTY.OSCILLATION_AMPLITUDE_START,
     oscillationFrequency: 0,
-    tunnelWidth: TUNNEL.WIDTH_START,
+    tunnelRadius: TUNNEL.RADIUS_START,
     visualIntensity: DIFFICULTY.VISUAL_INTENSITY_START,
   };
 }

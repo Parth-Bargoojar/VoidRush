@@ -5,9 +5,64 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { ClampToEdgeWrapping } from 'three';
+import { ClampToEdgeWrapping, ShaderLib, type WebGLProgramParametersWithUniforms } from 'three';
+import { TUNNEL, breathOffset } from '../src/config/TunnelConfig';
 import { VISUAL } from '../src/config/VisualConfig';
-import { createVoxelEdgeTexture } from '../src/rendering/Materials';
+import {
+  BREATH_UNIFORMS,
+  MATERIALS,
+  applyBreathing,
+  createVoxelEdgeTexture,
+  setTunnelBreath,
+} from '../src/rendering/Materials';
+
+describe('tunnel breathing', () => {
+  /** What the shader computes for a block at camera-space depth `z`. */
+  function shaderOffset(z: number): number {
+    const { uBreathPhase, uBreathWaveNumber, uBreathAmplitude } = BREATH_UNIFORMS;
+    return 0.5 * uBreathAmplitude.value * (1 - Math.cos(uBreathPhase.value - uBreathWaveNumber.value * z));
+  }
+
+  it('matches the reference breath at any time, distance and depth', () => {
+    for (const time of [0, 1.3, 17.25, 3599.9]) {
+      for (const distance of [0, 42, 9_876.5, 250_000]) {
+        setTunnelBreath(time, distance, TUNNEL.BREATH_AMPLITUDE);
+        expect(BREATH_UNIFORMS.uBreathPhase.value).toBeGreaterThanOrEqual(0);
+        expect(BREATH_UNIFORMS.uBreathPhase.value).toBeLessThan(Math.PI * 2);
+        for (const z of [0, -30, -210, -420]) {
+          // A block at depth z sits at distance - z along the tube.
+          expect(shaderOffset(z)).toBeCloseTo(breathOffset(time, distance - z), 6);
+        }
+      }
+    }
+  });
+
+  it('holds still for reduced motion and never exceeds the amplitude', () => {
+    setTunnelBreath(2, 100, 0);
+    expect(BREATH_UNIFORMS.uBreathAmplitude.value).toBe(0);
+    setTunnelBreath(2, 100, 99);
+    expect(BREATH_UNIFORMS.uBreathAmplitude.value).toBe(TUNNEL.BREATH_AMPLITUDE);
+  });
+
+  it('patches both tunnel materials, and only them', () => {
+    expect(MATERIALS.tunnel.onBeforeCompile).toBe(applyBreathing);
+    expect(MATERIALS.tunnelAccent.onBeforeCompile).toBe(applyBreathing);
+    expect(MATERIALS.obstacle.onBeforeCompile).not.toBe(applyBreathing);
+
+    for (const lib of [ShaderLib.standard, ShaderLib.basic]) {
+      const shader = {
+        uniforms: {},
+        vertexShader: lib.vertexShader,
+        fragmentShader: lib.fragmentShader,
+      } as unknown as WebGLProgramParametersWithUniforms;
+      applyBreathing(shader);
+      expect(shader.vertexShader).toContain('uniform float uBreathPhase;');
+      expect(shader.vertexShader).toContain('transformed += transpose( breathBasis )');
+      // Shared uniform objects, so one update per frame reaches every program.
+      expect(shader.uniforms['uBreathPhase']).toBe(BREATH_UNIFORMS.uBreathPhase);
+    }
+  });
+});
 
 describe('voxel edge texture', () => {
   const texture = createVoxelEdgeTexture();

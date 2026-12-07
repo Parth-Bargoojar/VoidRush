@@ -206,10 +206,10 @@ export interface DifficultyState {
   oscillationAmplitude: number;
   oscillationFrequency: number;
   /**
-   * [TRD getDifficulty / PRD 16] Base half-extent of the tunnel, in world
+   * [TRD getDifficulty / PRD 16] Rest radius of the round tunnel, in world
    * units. Decorative only: the player's reachable box never changes with it.
    */
-  tunnelWidth: number;
+  tunnelRadius: number;
   visualIntensity: number;
 }
 

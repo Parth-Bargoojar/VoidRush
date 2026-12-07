@@ -15,6 +15,10 @@
  * becomes a saturated neon outline that blooms while the face stays solid.
  * Obstacles also get a cheap normal-based face shade, since being unlit they
  * would otherwise render every face identically and lose their 3D shape.
+ *
+ * Both tunnel materials breathe: a few lines in the vertex shader push every
+ * wall block outward along its own radius by `breathOffset`, so the tube
+ * swells and settles with no per-frame work on the CPU beyond three uniforms.
  */
 
 import {
@@ -28,6 +32,7 @@ import {
   UnsignedByteType,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
+import { TUNNEL } from '../config/TunnelConfig';
 import { VISUAL } from '../config/VisualConfig';
 
 export interface MaterialSet {
@@ -147,6 +152,67 @@ vFaceShade = clamp(
     .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vFaceShade;');
 }
 
+const TAU = Math.PI * 2;
+
+/**
+ * Uniforms the tunnel's breathing reads, shared by both tunnel materials.
+ * `uBreathPhase` folds run time and distance together on the CPU, in double
+ * precision, so the shader only ever sees a small angle.
+ */
+export const BREATH_UNIFORMS = {
+  uBreathPhase: { value: 0 },
+  uBreathWaveNumber: { value: TAU / TUNNEL.BREATH_WAVELENGTH },
+  uBreathAmplitude: { value: TUNNEL.BREATH_AMPLITUDE },
+};
+
+/**
+ * Sets the breath for this frame. A block at camera-space depth `z` sits at
+ * `distance - z` along the tube, so `breathOffset(time, distance - z)` equals
+ * `amplitude (1 - cos(phase - k z)) / 2` with the phase computed here.
+ * `amplitude` may be lowered (to zero for reduced motion), never raised.
+ */
+export function setTunnelBreath(time: number, distance: number, amplitude: number): void {
+  const phase = (TAU * time) / TUNNEL.BREATH_PERIOD + (TAU * distance) / TUNNEL.BREATH_WAVELENGTH;
+  BREATH_UNIFORMS.uBreathPhase.value = ((phase % TAU) + TAU) % TAU;
+  BREATH_UNIFORMS.uBreathAmplitude.value = Math.min(Math.max(amplitude, 0), TUNNEL.BREATH_AMPLITUDE);
+}
+
+/**
+ * Moves each tunnel block outward along its own radius. The block's centre is
+ * the instance matrix's translation; the shift is computed in the segment's
+ * space and taken back into the block's rotated, scaled frame (rotation about
+ * Z and uniform scale, so the inverse is the transpose over the scale squared).
+ * Only a translation, so normals and lighting are untouched.
+ */
+export function applyBreathing(shader: WebGLProgramParametersWithUniforms): void {
+  Object.assign(shader.uniforms, BREATH_UNIFORMS);
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+uniform float uBreathPhase;
+uniform float uBreathWaveNumber;
+uniform float uBreathAmplitude;`,
+    )
+    .replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+#ifdef USE_INSTANCING
+{
+  vec3 breathOrigin = instanceMatrix[3].xyz;
+  float breathRadius = length( breathOrigin.xy );
+  if ( breathRadius > 0.0 ) {
+    float breathZ = ( modelMatrix * vec4( breathOrigin, 1.0 ) ).z;
+    float breath = 0.5 * uBreathAmplitude * ( 1.0 - cos( uBreathPhase - uBreathWaveNumber * breathZ ) );
+    mat3 breathBasis = mat3( instanceMatrix );
+    vec3 breathShift = vec3( breathOrigin.xy * ( breath / breathRadius ), 0.0 );
+    transformed += transpose( breathBasis ) * breathShift / dot( breathBasis[ 0 ], breathBasis[ 0 ] );
+  }
+}
+#endif`,
+    );
+}
+
 /** [PRD 24] Tunnel blocks are matte, roughness around 0.7-0.9. */
 const tunnel = new MeshStandardMaterial({
   color: 0xffffff,
@@ -155,6 +221,7 @@ const tunnel = new MeshStandardMaterial({
   metalness: 0.12,
   fog: true,
 });
+tunnel.onBeforeCompile = applyBreathing;
 
 const tunnelAccent = new MeshBasicMaterial({
   color: 0xffffff,
@@ -162,6 +229,7 @@ const tunnelAccent = new MeshBasicMaterial({
   fog: true,
   toneMapped: false,
 });
+tunnelAccent.onBeforeCompile = applyBreathing;
 
 const obstacle = new MeshBasicMaterial({
   color: 0xffffff,

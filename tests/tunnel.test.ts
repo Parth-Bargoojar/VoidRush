@@ -1,6 +1,6 @@
 /**
- * [PRD 6 / 16 / 17] Procedural tunnel variation: the tunnel changes width,
- * height, cross-section, roll, wall pattern and light placement — and none of
+ * [PRD 6 / 16 / 17] Procedural tunnel variation: the round tube changes radius,
+ * surface, roll, wall pattern and light placement, and breathes — and none of
  * it can ever reach into the box the player flies in, or reveal a gap around an
  * obstacle that the player could not actually use.
  */
@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { SPEED, WORLD } from '../src/config/GameConfig';
 import { COLLISION } from '../src/config/GameConfig';
-import { OBSTACLE_FRAME_OUTER, TUNNEL } from '../src/config/TunnelConfig';
+import { OBSTACLE_FRAME_OUTER, TUNNEL, breathOffset } from '../src/config/TunnelConfig';
 import { DifficultyManager, createDifficultyState } from '../src/game/DifficultyManager';
 import { ALL_OBSTACLE_TYPES, ObstacleFactory } from '../src/obstacles/ObstacleFactory';
 import { CombinationObstacle } from '../src/obstacles/CombinationObstacle';
@@ -19,21 +19,48 @@ import {
   BLOCKS_PER_SEGMENT,
   blockSeparation,
   generateSegmentPattern,
+  ringBlockCount,
+  type TunnelBlock,
   type TunnelPattern,
 } from '../src/world/TunnelGenerator';
-import {
-  SECTION_LENGTH,
-  TunnelProfile,
-  allowedRoll,
-  createTunnelShape,
-} from '../src/world/TunnelProfile';
+import { SECTION_LENGTH, TunnelProfile, createTunnelShape } from '../src/world/TunnelProfile';
 
 const REACHABLE = WORLD.PLAYER_CLAMP + WORLD.PLAYER_RADIUS;
+const HALF_BLOCK = WORLD.BLOCK_SIZE / 2;
 const difficulty = new DifficultyManager();
 
 /** Keyframe index at which the run has been going `seconds`. */
 function keyframeAt(seconds: number): number {
   return Math.floor(difficulty.distanceAt(seconds) / SECTION_LENGTH);
+}
+
+/** Distance from the axis to a block's inner face, which faces the axis. */
+function innerRadius(block: TunnelBlock): number {
+  return Math.hypot(block.x, block.y) - block.depth;
+}
+
+/** Splits a pattern into its rings, one per row depth. */
+function rings(pattern: TunnelPattern): TunnelBlock[][] {
+  const byZ = new Map<number, TunnelBlock[]>();
+  for (const block of pattern) {
+    const ring = byZ.get(block.z) ?? [];
+    ring.push(block);
+    byZ.set(block.z, ring);
+  }
+  return [...byZ.values()];
+}
+
+/** Every seed's segments out to ~6 minutes at top speed, every phase included. */
+function forEachSegment(seeds: number, stride: number, visit: (pattern: TunnelPattern) => void): void {
+  const pattern: TunnelPattern = [];
+  for (let seed = 1; seed <= seeds; seed += 1) {
+    const profile = new TunnelProfile();
+    profile.reset(seed * 104729);
+    for (let index = 0; index < 900; index += stride) {
+      generateSegmentPattern(seed * 104729, index, pattern, profile);
+      visit(pattern);
+    }
+  }
 }
 
 describe('tunnel fairness', () => {
@@ -54,9 +81,85 @@ describe('tunnel fairness', () => {
       }
     }
     expect(blocks).toBeGreaterThan(1_000_000);
-    // Separating-axis distance, not a centre-point test: rotated and chamfered
-    // blocks are checked against their true footprint.
+    // Separating-axis distance, not a centre-point test: every block is turned
+    // to face the axis and is checked against its true footprint.
     expect(worst).toBeGreaterThanOrEqual(-1e-9);
+  });
+
+  it('keeps every inner face beyond the corners of the reachable box, facing the axis', () => {
+    let nearest = Number.POSITIVE_INFINITY;
+    let worstFacing = 1;
+    forEachSegment(25, 3, (pattern) => {
+      for (const block of pattern) {
+        nearest = Math.min(nearest, innerRadius(block));
+        // Turned to face the axis, so its inner face is perpendicular to the
+        // radius: the angle between them has a cosine of exactly 1.
+        worstFacing = Math.min(worstFacing, Math.cos(Math.atan2(block.y, block.x) - block.rot));
+      }
+    });
+    expect(worstFacing).toBeCloseTo(1, 9);
+    // The circle through the reachable square's corners: clear at every angle.
+    expect(nearest).toBeGreaterThanOrEqual(TUNNEL.SAFE_RADIUS - 1e-9);
+    expect(TUNNEL.SAFE_RADIUS).toBeGreaterThanOrEqual(Math.SQRT2 * REACHABLE);
+  });
+
+  it('breathes only outward, by at most the amplitude', () => {
+    let low = Number.POSITIVE_INFINITY;
+    let high = Number.NEGATIVE_INFINITY;
+    for (let time = 0; time < 30; time += 0.137) {
+      for (let along = 0; along < 5000; along += 37.3) {
+        const offset = breathOffset(time, along);
+        low = Math.min(low, offset);
+        high = Math.max(high, offset);
+      }
+    }
+    // Never inward of the rest wall, so breathing cannot reach the player.
+    expect(low).toBeGreaterThanOrEqual(0);
+    expect(low).toBeLessThan(0.01);
+    expect(high).toBeLessThanOrEqual(TUNNEL.BREATH_AMPLITUDE);
+    expect(high).toBeGreaterThan(TUNNEL.BREATH_AMPLITUDE - 0.01);
+  });
+
+  it('closes every ring, with no seam even at the top of a breath', () => {
+    let checked = 0;
+    let offEighths = 0;
+    let worstNeeded = 0;
+    forEachSegment(10, 7, (pattern) => {
+      for (const ring of rings(pattern)) {
+        const count = ring.length;
+        // Rails and stripes land exactly on the diagonals and the axes.
+        if (count % 8 !== 0) offEighths += 1;
+        let widest = 0;
+        for (const block of ring) widest = Math.max(widest, innerRadius(block));
+        // Each block's face half-width must reach its neighbour's at the
+        // widest the ring ever gets: the deepest face, fully breathed out.
+        const needed = (widest + TUNNEL.BREATH_AMPLITUDE) * Math.tan(Math.PI / count);
+        worstNeeded = Math.max(worstNeeded, needed);
+        checked += 1;
+      }
+    });
+    expect(checked).toBeGreaterThan(10_000);
+    expect(offEighths).toBe(0);
+    expect(worstNeeded).toBeLessThan(HALF_BLOCK);
+  });
+
+  it('is round: a calm ring is evenly spaced at one radius, give or take protrusion', () => {
+    const profile = new TunnelProfile();
+    profile.reset(5, true);
+    const pattern: TunnelPattern = [];
+    generateSegmentPattern(5, 4, pattern, profile);
+    const count = ringBlockCount(TUNNEL.RADIUS_START);
+    for (const ring of rings(pattern)) {
+      expect(ring).toHaveLength(count);
+      for (let j = 0; j < ring.length; j += 1) {
+        const face = innerRadius(ring[j]!);
+        expect(face).toBeLessThanOrEqual(TUNNEL.RADIUS_START + 1e-9);
+        expect(face).toBeGreaterThanOrEqual(TUNNEL.RADIUS_START - WORLD.BLOCK_PROTRUSION - 1e-9);
+        const angle = Math.atan2(ring[j]!.y, ring[j]!.x);
+        const expected = (Math.PI * 2 * j) / count;
+        expect(Math.cos(angle - expected)).toBeCloseTo(1, 9);
+      }
+    }
   });
 
   it('never fills a segment to the instance-buffer capacity', () => {
@@ -74,12 +177,12 @@ describe('tunnel fairness', () => {
     expect(most).toBeLessThan(BLOCKS_PER_SEGMENT);
   });
 
-  it('bounds roll by what each cross-section can afford', () => {
-    expect(allowedRoll(TUNNEL.SAFE_HALF)).toBe(0);
-    expect(allowedRoll(TUNNEL.SAFE_HALF * 0.9)).toBe(0);
-    expect(allowedRoll(TUNNEL.SAFE_HALF * 2)).toBeCloseTo(Math.PI / 4);
-    // A wider inner face affords more roll, never less.
-    expect(allowedRoll(14)).toBeGreaterThan(allowedRoll(12.5));
+  it('keeps the radius range inside what the safety rule allows', () => {
+    // The narrowest smooth tube still clears the corners at full protrusion.
+    expect(TUNNEL.RADIUS_MIN - WORLD.BLOCK_PROTRUSION).toBeGreaterThan(TUNNEL.SAFE_RADIUS);
+    expect(TUNNEL.RADIUS_END).toBeGreaterThanOrEqual(TUNNEL.RADIUS_MIN);
+    expect(TUNNEL.RADIUS_START).toBeLessThanOrEqual(TUNNEL.RADIUS_MAX);
+    expect(TUNNEL.RADIUS_CAP).toBeGreaterThanOrEqual(TUNNEL.RADIUS_MAX);
   });
 
   it('keeps spinning-obstacle frames beyond near-miss range of the reachable box', () => {
@@ -88,23 +191,22 @@ describe('tunnel fairness', () => {
 });
 
 describe('tunnel variation', () => {
-  it('keeps the large rectangular tunnel through INTRO and BUILD', () => {
+  it('keeps the roomy smooth tube through INTRO and BUILD', () => {
     const profile = new TunnelProfile();
     for (let seed = 1; seed <= 10; seed += 1) {
       profile.reset(seed);
       const last = keyframeAt(59);
       for (let k = 0; k <= last; k += 1) {
         const keyframe = profile.keyframe(k);
-        expect(keyframe.crossSection).toBe('RECT');
+        expect(keyframe.crossSection).toBe('SMOOTH');
         expect(keyframe.roll).toBe(0);
-        expect(keyframe.halfWidth).toBe(keyframe.halfHeight);
         // Larger than the narrowest the tunnel will ever become.
-        expect(keyframe.halfWidth).toBeGreaterThan(TUNNEL.WIDTH_END);
+        expect(keyframe.radius).toBeGreaterThan(TUNNEL.RADIUS_END);
       }
     }
   });
 
-  it('introduces every cross-section, both size variants and roll from INTENSE on', () => {
+  it('introduces both surfaces, both size variants and roll from INTENSE on', () => {
     const profile = new TunnelProfile();
     const sections = new Set<string>();
     const widths = new Set<number>();
@@ -115,12 +217,12 @@ describe('tunnel variation', () => {
       for (let k = keyframeAt(61); k < keyframeAt(300); k += 1) {
         const keyframe = profile.keyframe(k);
         sections.add(keyframe.crossSection);
-        widths.add(Math.round(keyframe.halfWidth * 10) / 10);
+        widths.add(Math.round(keyframe.radius * 10) / 10);
         patterns.add(keyframe.pattern);
         if (Math.abs(keyframe.roll) > 1e-3) rolled += 1;
       }
     }
-    expect([...sections].sort()).toEqual(['IRREGULAR', 'POLYGONAL', 'RECT']);
+    expect([...sections].sort()).toEqual(['IRREGULAR', 'SMOOTH']);
     expect([...patterns].sort()).toEqual(['RIBS', 'RINGS', 'SCATTER', 'STRIPES']);
     expect(widths.size).toBeGreaterThanOrEqual(3);
     expect(rolled).toBeGreaterThan(0);
@@ -131,11 +233,11 @@ describe('tunnel variation', () => {
     let previous = Number.POSITIVE_INFINITY;
     for (let t = 0; t <= 200; t += 5) {
       difficulty.stateAt(t, state);
-      expect(state.tunnelWidth).toBeLessThanOrEqual(previous + 1e-12);
-      previous = state.tunnelWidth;
+      expect(state.tunnelRadius).toBeLessThanOrEqual(previous + 1e-12);
+      previous = state.tunnelRadius;
     }
-    expect(difficulty.stateAt(0, state).tunnelWidth).toBe(TUNNEL.WIDTH_START);
-    expect(difficulty.stateAt(200, state).tunnelWidth).toBeCloseTo(TUNNEL.WIDTH_END);
+    expect(difficulty.stateAt(0, state).tunnelRadius).toBe(TUNNEL.RADIUS_START);
+    expect(difficulty.stateAt(200, state).tunnelRadius).toBeCloseTo(TUNNEL.RADIUS_END);
   });
 
   it('changes progressively rather than jumping', () => {
@@ -149,11 +251,7 @@ describe('tunnel variation', () => {
     for (let d = 0; d < SPEED.MAX * 300; d += stride) {
       profile.sample(d, a);
       profile.sample(d + stride, b);
-      biggestStep = Math.max(
-        biggestStep,
-        Math.abs(b.halfWidth - a.halfWidth),
-        Math.abs(b.halfHeight - a.halfHeight),
-      );
+      biggestStep = Math.max(biggestStep, Math.abs(b.radius - a.radius));
       biggestRoll = Math.max(biggestRoll, Math.abs(b.roll - a.roll));
     }
     // One world unit of travel never moves a wall more than a few centimetres.
@@ -166,9 +264,9 @@ describe('tunnel variation', () => {
     profile.reset(5, true);
     for (let k = 0; k < 400; k += 1) {
       const keyframe = profile.keyframe(k);
-      expect(keyframe.crossSection).toBe('RECT');
+      expect(keyframe.crossSection).toBe('SMOOTH');
       expect(keyframe.roll).toBe(0);
-      expect(keyframe.halfWidth).toBe(TUNNEL.WIDTH_START);
+      expect(keyframe.radius).toBe(TUNNEL.RADIUS_START);
     }
   });
 
@@ -256,8 +354,17 @@ describe('obstacles meet the widest tunnel wall', () => {
   });
 
   it('sizes the frame from the tunnel limits rather than a guess', () => {
-    const widestReach =
-      TUNNEL.HALF_CAP * (Math.cos(TUNNEL.ROLL_MAX) + Math.sin(TUNNEL.ROLL_MAX));
-    expect(OBSTACLE_FRAME_OUTER).toBeGreaterThan(widestReach);
+    // The widest rest radius, fully breathed out, still sits inside the frame.
+    expect(OBSTACLE_FRAME_OUTER).toBeGreaterThan(TUNNEL.RADIUS_CAP + TUNNEL.BREATH_AMPLITUDE);
+  });
+
+  it('reaches into the wall of every generated ring at the top of a breath', () => {
+    // A square frame of half-size F covers the disc of radius F, so it meets
+    // the wall wherever the deepest inner face, breathed out, is inside F.
+    let deepest = 0;
+    forEachSegment(10, 5, (pattern) => {
+      for (const block of pattern) deepest = Math.max(deepest, innerRadius(block));
+    });
+    expect(deepest + TUNNEL.BREATH_AMPLITUDE).toBeLessThan(OBSTACLE_FRAME_OUTER - 0.5);
   });
 });

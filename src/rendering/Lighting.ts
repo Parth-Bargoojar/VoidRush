@@ -61,8 +61,8 @@ export class Lighting {
 
   /**
    * [PRD 6] Moves the local lights to the placement the tunnel profile asks
-   * for at their depth — central, overhead, underfoot or on a wall — rolled
-   * with the cross-section. The profile eases between keyframes, so the
+   * for at their depth — central, overhead, underfoot or toward a side —
+   * rolled with the wall markings. The profile eases between keyframes, so the
    * lights glide rather than jump.
    */
   placeLights(near: TunnelShape, far: TunnelShape): void {
@@ -83,8 +83,8 @@ export class Lighting {
 }
 
 function placeLight(light: PointLight, shape: TunnelShape): void {
-  const lx = shape.lightX * shape.halfWidth * TUNNEL.LIGHT_OFFSET_FRACTION;
-  const ly = shape.lightY * shape.halfHeight * TUNNEL.LIGHT_OFFSET_FRACTION;
+  const lx = shape.lightX * shape.radius * TUNNEL.LIGHT_OFFSET_FRACTION;
+  const ly = shape.lightY * shape.radius * TUNNEL.LIGHT_OFFSET_FRACTION;
   const cos = Math.cos(shape.roll);
   const sin = Math.sin(shape.roll);
   light.position.x = lx * cos - ly * sin;
