@@ -19,6 +19,7 @@ import { NEAR_MISS_REWARD } from '../config/ScoreConfig';
 import { Game } from '../game/Game';
 import { GameLoop } from '../game/GameLoop';
 import { GameStateMachine, type GameAction } from '../game/GameStateMachine';
+import { ALL_OBSTACLE_TYPES } from '../obstacles/ObstacleFactory';
 import { InputManager } from '../game/InputManager';
 import { detectTouchPrimary, resolveControlMode, tiltUsable } from '../input/ControlMode';
 import { GyroscopeInput } from '../input/GyroscopeInput';
@@ -35,6 +36,7 @@ import type {
   ControlInfo,
   GameState,
   NearMissTier,
+  ObstacleType,
   PersistedStats,
   RunStats,
   Settings,
@@ -67,6 +69,19 @@ export interface GamepadInfo {
   connected: boolean;
   /** At least one connected controller can rumble. */
   rumble: boolean;
+}
+
+/**
+ * Development only: reads `?archetype=` so every obstacle in a run is one
+ * archetype, for inspecting it in the real game. Ignored in production builds
+ * and for unknown names.
+ */
+function archetypeFromLocation(): ObstacleType | null {
+  if (!import.meta.env.DEV || typeof window === 'undefined') return null;
+  const raw = new URLSearchParams(window.location.search).get('archetype');
+  if (raw === null) return null;
+  const name = raw.toUpperCase();
+  return ALL_OBSTACLE_TYPES.find((type) => type === name) ?? null;
 }
 
 /** Reads `?seed=` so a run can be reproduced exactly. */
@@ -128,12 +143,16 @@ export class VoidrushApp {
       },
       onShake: (amount) => this.renderer?.cameraController.addShake(amount),
       onNearMiss: (tier, points) => this.onNearMiss(tier, points),
+      onBonus: (label, points) => this.bridge.emit('BONUS', label, points, this.game.time),
       onComboMilestone: (multiplier) =>
         this.bridge.emit('COMBO', `COMBO ×${multiplier}`, multiplier, this.game.time),
       onSurvivalMilestone: (multiplier, label) =>
         this.bridge.emit('MILESTONE', label, multiplier, this.game.time),
       onRunEnded: () => this.finishRun(),
     });
+
+    const archetype = archetypeFromLocation();
+    if (archetype) this.game.world.generator.setTypeOverride(archetype);
 
     this.loop = new GameLoop({
       step: (dt) => this.safeStep(dt),

@@ -33,6 +33,12 @@ export const OBSTACLE_WEIGHTS: Readonly<Record<ObstacleType, number>> = Object.f
   FAN: 1.5,
   CAGE: 1.6,
   COMBINATION: 1.9,
+  SPLIT_GATE: 1.3,
+  FEINT_GATE: 1.4,
+  ORBIT_GATE: 1.45,
+  IRIS: 1.45,
+  PENDULUM: 1.5,
+  SERPENT: 1.7,
 });
 
 /**
@@ -68,6 +74,16 @@ export const NEAR_MISS_REWARD: Readonly<Record<NearMissTier, number>> = Object.f
   CLOSE: 250,
   NEAR: 500,
   EXTREME: 1000,
+});
+
+/**
+ * Bonuses for an optional, riskier line through an obstacle. Paid on top of
+ * the clear and any near miss, and multiplied like a near miss.
+ */
+export const BONUS = frozen({
+  /** Passing through a split gate's narrow thread slot. */
+  THREAD_REWARD: 600,
+  THREAD_LABEL: 'THREADED',
 });
 
 /**

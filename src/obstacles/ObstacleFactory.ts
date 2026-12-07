@@ -11,12 +11,18 @@ import { Cage } from './Cage';
 import { CombinationObstacle } from './CombinationObstacle';
 import { Cross } from './Cross';
 import { Fan } from './Fan';
+import { FeintGate } from './FeintGate';
+import { Iris } from './Iris';
 import { MovingGate } from './MovingGate';
 import type { BaseObstacle, ObstacleSource } from './Obstacle';
 import { ObstaclePool } from './ObstaclePool';
+import { OrbitGate } from './OrbitGate';
+import { Pendulum } from './Pendulum';
 import { Ring } from './Ring';
 import { RotatingCross } from './RotatingCross';
 import { RotatingRing } from './RotatingRing';
+import { SerpentTube } from './SerpentTube';
+import { SplitGate } from './SplitGate';
 import { StaticGate } from './StaticGate';
 
 export class ObstacleFactory implements ObstacleSource {
@@ -33,6 +39,12 @@ export class ObstacleFactory implements ObstacleSource {
       ROTATING_CROSS: () => new RotatingCross(),
       FAN: () => new Fan(),
       CAGE: () => new Cage(),
+      ORBIT_GATE: () => new OrbitGate(),
+      FEINT_GATE: () => new FeintGate(),
+      SPLIT_GATE: () => new SplitGate(),
+      IRIS: () => new Iris(),
+      PENDULUM: () => new Pendulum(),
+      SERPENT: () => new SerpentTube(),
       // Combinations build their own sub-layers through this same factory.
       COMBINATION: () => new CombinationObstacle(this),
     });
@@ -63,5 +75,11 @@ export const ALL_OBSTACLE_TYPES: ReadonlyArray<ObstacleType> = Object.freeze([
   'ROTATING_CROSS',
   'FAN',
   'CAGE',
+  'ORBIT_GATE',
+  'FEINT_GATE',
+  'SPLIT_GATE',
+  'IRIS',
+  'PENDULUM',
+  'SERPENT',
   'COMBINATION',
 ]);

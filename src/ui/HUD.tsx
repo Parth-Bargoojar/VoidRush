@@ -73,18 +73,22 @@ export function HUD({ snapshot, onPause }: HudProps): JSX.Element {
       </div>
 
       <div className="hud__events" aria-live="polite" aria-atomic="false">
-        {snapshot.events.map((event) => (
-          <div
-            key={event.id}
-            className={event.kind === 'NEAR_MISS' ? 'notification' : 'notification notification--combo'}
-          >
-            {event.kind === 'NEAR_MISS'
-              ? `${event.label} +${formatNumber(event.value)}`
-              : event.kind === 'MILESTONE'
-                ? `${event.label} ×${event.value}`
-                : event.label}
-          </div>
-        ))}
+        {snapshot.events.map((event) => {
+          // Events that pay points read the same way: a label and what it paid.
+          const pays = event.kind === 'NEAR_MISS' || event.kind === 'BONUS';
+          return (
+            <div
+              key={event.id}
+              className={pays ? 'notification' : 'notification notification--combo'}
+            >
+              {pays
+                ? `${event.label} +${formatNumber(event.value)}`
+                : event.kind === 'MILESTONE'
+                  ? `${event.label} ×${event.value}`
+                  : event.label}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

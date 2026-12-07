@@ -141,19 +141,33 @@ export class CombinationObstacle extends BaseObstacle {
     return total;
   }
 
-  /** Each layer spins and slides on its own, so each is its own render body. */
+  /**
+   * Each layer spins and slides on its own, so each is its own render body. A
+   * layer may itself be made of several bodies (an iris), so layers report
+   * theirs and the layer's offset is added to each.
+   */
   override renderBodies(out: RenderBody[]): number {
-    for (let i = 0; i < this.layers.length; i += 1) {
-      const layer = this.layers[i]!;
-      let slot = out[i];
-      if (slot === undefined) {
-        slot = { source: layer.obstacle, zOffset: layer.zOffset };
-        out[i] = slot;
-      } else {
-        slot.source = layer.obstacle;
-        slot.zOffset = layer.zOffset;
+    let written = 0;
+    for (const layer of this.layers) {
+      const count = layer.obstacle.renderBodies(LAYER_BODIES);
+      for (let i = 0; i < count; i += 1) {
+        const body = LAYER_BODIES[i]!;
+        let slot = out[written];
+        if (slot === undefined) {
+          slot = { source: body.source, zOffset: 0 };
+          out[written] = slot;
+        }
+        slot.source = body.source;
+        slot.zOffset = layer.zOffset + body.zOffset;
+        written += 1;
       }
     }
-    return this.layers.length;
+    return written;
   }
 }
+
+/**
+ * Scratch for one layer's bodies. Members are never combinations themselves,
+ * so this is never re-entered while in use.
+ */
+const LAYER_BODIES: RenderBody[] = [];

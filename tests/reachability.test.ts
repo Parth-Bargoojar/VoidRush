@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { GENERATION, MOVEMENT, WORLD } from '../src/config/GameConfig';
 import { DifficultyManager } from '../src/game/DifficultyManager';
+import { ALL_OBSTACLE_TYPES } from '../src/obstacles/ObstacleFactory';
 import { validateReachability } from '../src/obstacles/ReachabilityValidator';
 import { OPENING_BOUND } from '../src/obstacles/shapes';
 import type { ObstacleType } from '../src/types';
@@ -62,18 +63,7 @@ describe('reachability validator', () => {
     }
 
     // Every archetype must actually appear over a sweep this size.
-    for (const type of [
-      'STATIC_GATE',
-      'CROSS',
-      'RING',
-      'BULLSEYE',
-      'MOVING_GATE',
-      'ROTATING_RING',
-      'ROTATING_CROSS',
-      'FAN',
-      'CAGE',
-      'COMBINATION',
-    ] as ObstacleType[]) {
+    for (const type of ALL_OBSTACLE_TYPES) {
       expect(typeCounts.get(type) ?? 0, `${type} never generated`).toBeGreaterThan(0);
     }
   });

@@ -3,6 +3,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { COMBINATION_MEMBERS } from '../src/config/DifficultyConfig';
 import { OBSTACLE, SPEED, WORLD } from '../src/config/GameConfig';
 import { Game, stepsForSeconds } from '../src/game/Game';
 import { stepPlayer, createPlayer, effectiveLateralSpeed } from '../src/game/Player';
@@ -116,8 +117,12 @@ describe('object pooling', () => {
     for (let i = 0; i < 300; i += 1) {
       factory.release(generator.generate());
     }
-    // Released immediately each time, so a handful of instances suffice.
-    expect(factory.createdCount).toBeLessThan(20);
+    // Released immediately each time, so one instance per archetype suffices,
+    // except that one combination can hold the same member in every layer.
+    expect(factory.createdCount).toBeLessThanOrEqual(
+      ALL_OBSTACLE_TYPES.length +
+        COMBINATION_MEMBERS.length * (OBSTACLE.COMBINATION_LAYERS_MAX - 1),
+    );
   });
 
   it('resets an obstacle completely when it returns to the pool', () => {

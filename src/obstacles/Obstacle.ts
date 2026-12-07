@@ -12,7 +12,7 @@
 
 import { OBSTACLE } from '../config/GameConfig';
 import { OBSTACLE_WEIGHTS } from '../config/ScoreConfig';
-import { pointToBoxDistance } from '../utils/MathUtils';
+import { pointToBoxDistance, smoothstep } from '../utils/MathUtils';
 import type {
   CollisionVolume,
   ObstacleLifecycle,
@@ -33,6 +33,18 @@ export interface LocalOpening {
   shape: 'rect' | 'circle';
   /** True when the opening orbits with the spinning body. */
   spins: boolean;
+}
+
+/**
+ * Where the player may be on leaving an obstacle: a box centred on (x, y) with
+ * per-axis half-extents `slackX` / `slackY`. A body with a single way through
+ * reports its opening centre with no slack.
+ */
+export interface ExitRegion {
+  x: number;
+  y: number;
+  slackX: number;
+  slackY: number;
 }
 
 /**
@@ -82,6 +94,29 @@ export abstract class BaseObstacle implements Obstacle {
   oscAxisX = 0;
   oscAxisY = 0;
 
+  /** Circular translation: offset(t) = r * (cos, sin)(orbitRate * t + orbitPhase). */
+  orbitRadius = 0;
+  orbitRate = 0;
+  orbitPhase = 0;
+
+  /** Pendulum swing added to the spin angle: amp * cos(swingRate * t + swingPhase). */
+  swingAmplitude = 0;
+  swingRate = 0;
+  swingPhase = 0;
+
+  /**
+   * One-shot eased slide: offset(t) = slide * smoothstep((t - start) / duration).
+   * Before `slideStart` the body is at rest; after it has fully arrived.
+   */
+  slideX = 0;
+  slideY = 0;
+  slideStart = 0;
+  slideDuration = 0;
+
+  /** Fixed translation of the body origin, e.g. the pivot a pendulum hangs from. */
+  anchorX = 0;
+  anchorY = 0;
+
   /** Absolute simulation time at which this body reaches z = 0. */
   tCross = 0;
   /**
@@ -99,6 +134,14 @@ export abstract class BaseObstacle implements Obstacle {
   minSurfaceDistance = Number.POSITIVE_INFINITY;
   nearMissAwarded = false;
   hasCollided = false;
+
+  /**
+   * The player's position at the instant this body's centre plane passed the
+   * player plane. Read when the body is cleared, to decide which way through
+   * the player took.
+   */
+  crossX = 0;
+  crossY = 0;
 
   private depth = OBSTACLE.DEPTH_HALF;
 
@@ -139,6 +182,20 @@ export abstract class BaseObstacle implements Obstacle {
     this.oscPhase = 0;
     this.oscAxisX = 0;
     this.oscAxisY = 0;
+    this.orbitRadius = 0;
+    this.orbitRate = 0;
+    this.orbitPhase = 0;
+    this.swingAmplitude = 0;
+    this.swingRate = 0;
+    this.swingPhase = 0;
+    this.slideX = 0;
+    this.slideY = 0;
+    this.slideStart = 0;
+    this.slideDuration = 0;
+    this.anchorX = 0;
+    this.anchorY = 0;
+    this.crossX = 0;
+    this.crossY = 0;
     this.minSurfaceDistance = Number.POSITIVE_INFINITY;
     this.nearMissAwarded = false;
     this.hasCollided = false;
@@ -155,9 +212,16 @@ export abstract class BaseObstacle implements Obstacle {
     // Motion is closed-form in `transformAt`; nothing to integrate.
   }
 
-  /** The rigid transform of the spinning body at absolute time `t`. */
+  /**
+   * The rigid transform of the body at absolute time `t`. Every motion term is
+   * closed-form; terms an archetype does not use are zero and skipped, so the
+   * original archetypes compute exactly what they always did.
+   */
   transformAt(t: number, out: ObstacleTransform): ObstacleTransform {
     out.theta = this.spinPhase + this.spinRate * t;
+    if (this.swingAmplitude !== 0) {
+      out.theta += this.swingAmplitude * Math.cos(this.swingRate * t + this.swingPhase);
+    }
     if (this.oscAmplitude !== 0) {
       const s = Math.sin(Math.PI * 2 * this.oscFrequency * t + this.oscPhase);
       out.tx = this.oscAxisX * this.oscAmplitude * s;
@@ -165,6 +229,20 @@ export abstract class BaseObstacle implements Obstacle {
     } else {
       out.tx = 0;
       out.ty = 0;
+    }
+    if (this.orbitRadius !== 0) {
+      const angle = this.orbitRate * t + this.orbitPhase;
+      out.tx += this.orbitRadius * Math.cos(angle);
+      out.ty += this.orbitRadius * Math.sin(angle);
+    }
+    if (this.slideDuration > 0) {
+      const k = smoothstep((t - this.slideStart) / this.slideDuration);
+      out.tx += this.slideX * k;
+      out.ty += this.slideY * k;
+    }
+    if (this.anchorX !== 0 || this.anchorY !== 0) {
+      out.tx += this.anchorX;
+      out.ty += this.anchorY;
     }
     return out;
   }
@@ -249,6 +327,35 @@ export abstract class BaseObstacle implements Obstacle {
       if (best < 0) return best;
     }
     return best;
+  }
+
+  /**
+   * The region the player may occupy after leaving through `opening`, which the
+   * validator has just proved. The next obstacle is planned from this region.
+   */
+  exitRegion(opening: Opening, out: ExitRegion): ExitRegion {
+    out.x = opening.cx;
+    out.y = opening.cy;
+    out.slackX = 0;
+    out.slackY = 0;
+    return out;
+  }
+
+  /**
+   * How far the body's geometry trails behind its origin beyond an ordinary
+   * slab. The next obstacle is planned this much further back, so a long body
+   * never eats into the gap after it. Only the serpent has one.
+   */
+  get trailingLength(): number {
+    return 0;
+  }
+
+  /**
+   * True when a pass through (x, y) earns this archetype's optional bonus. Only
+   * the split gate has one.
+   */
+  bonusAt(_x: number, _y: number): boolean {
+    return false;
   }
 
   /** Total number of solid boxes, used by pooling and budget assertions. */

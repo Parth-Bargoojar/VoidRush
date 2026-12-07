@@ -85,9 +85,37 @@ export function addBox(
   });
 }
 
+/** Thickness of the emissive lip drawn around an opening. */
+const LIP = 0.35;
+
+/**
+ * Emissive lip around a rectangular opening so the gap boundary reads at speed.
+ * Every box lies outside the opening, which therefore stays exactly as large
+ * as declared.
+ */
+export function addRectLips(
+  parts: ObstaclePart[],
+  holeX: number,
+  holeY: number,
+  holeHX: number,
+  holeHY: number,
+  depthHalf: number,
+  accentRole: PartRole,
+): void {
+  const holeLeft = holeX - holeHX;
+  const holeRight = holeX + holeHX;
+  const holeBottom = holeY - holeHY;
+  const holeTop = holeY + holeHY;
+  addBox(parts, holeLeft - LIP, holeY, 0, LIP, holeHY + LIP * 2, depthHalf * 1.05, false, accentRole);
+  addBox(parts, holeRight + LIP, holeY, 0, LIP, holeHY + LIP * 2, depthHalf * 1.05, false, accentRole);
+  addBox(parts, holeX, holeBottom - LIP, 0, holeHX, LIP, depthHalf * 1.05, false, accentRole);
+  addBox(parts, holeX, holeTop + LIP, 0, holeHX, LIP, depthHalf * 1.05, false, accentRole);
+}
+
 /**
  * A slab spanning `extent` in both axes with a rectangular hole cut out of it.
  * Built from four exact boxes, so the hole is exactly the size requested.
+ * `lips` is false when the caller draws its own (see `addSlabWithTwinHoles`).
  */
 export function addSlabWithRectHole(
   parts: ObstaclePart[],
@@ -99,6 +127,7 @@ export function addSlabWithRectHole(
   depthHalf: number,
   role: PartRole,
   accentRole: PartRole = 'accent',
+  lips = true,
 ): void {
   const left = -extent;
   const right = extent;
@@ -129,12 +158,82 @@ export function addSlabWithRectHole(
     addBox(parts, holeX, bottom + h, 0, holeHX, h, depthHalf, false, role);
   }
 
-  // Emissive lip around the opening so the gap boundary reads at speed.
-  const lip = 0.35;
-  addBox(parts, holeLeft - lip, holeY, 0, lip, holeHY + lip * 2, depthHalf * 1.05, false, accentRole);
-  addBox(parts, holeRight + lip, holeY, 0, lip, holeHY + lip * 2, depthHalf * 1.05, false, accentRole);
-  addBox(parts, holeX, holeBottom - lip, 0, holeHX, lip, depthHalf * 1.05, false, accentRole);
-  addBox(parts, holeX, holeTop + lip, 0, holeHX, lip, depthHalf * 1.05, false, accentRole);
+  if (lips) addRectLips(parts, holeX, holeY, holeHX, holeHY, depthHalf, accentRole);
+}
+
+/** One square hole of a twin-hole slab, positioned along the slab's split axis. */
+export interface TwinHole {
+  /** Centre along the split axis. */
+  c: number;
+  /** Half-extent on both axes. */
+  half: number;
+}
+
+/**
+ * A slab with two square holes side by side on one axis, sharing a centre on
+ * the other, separated by a solid wall. Built exactly from boxes: the panels
+ * around the union of both holes, the wall between them, fillers above and
+ * below the smaller hole, and a lip around each hole.
+ *
+ * `axis` is the axis the holes are laid out along; `cv` is their shared centre
+ * on the other axis. The holes must not overlap.
+ */
+export function addSlabWithTwinHoles(
+  parts: ObstaclePart[],
+  axis: 'x' | 'y',
+  cv: number,
+  a: TwinHole,
+  b: TwinHole,
+  extent: number,
+  depthHalf: number,
+  role: PartRole,
+  accentRole: PartRole,
+): void {
+  const lo = a.c <= b.c ? a : b;
+  const hi = a.c <= b.c ? b : a;
+  const box = (u: number, v: number, hu: number, hv: number, boxRole: PartRole): void => {
+    if (axis === 'x') addBox(parts, u, v, 0, hu, hv, depthHalf, false, boxRole);
+    else addBox(parts, v, u, 0, hv, hu, depthHalf, false, boxRole);
+  };
+
+  const uMin = lo.c - lo.half;
+  const uMax = hi.c + hi.half;
+  const uc = (uMin + uMax) / 2;
+  const hu = (uMax - uMin) / 2;
+  const vHalf = Math.max(lo.half, hi.half);
+
+  // Panels around the union of both holes.
+  if (axis === 'x') {
+    addSlabWithRectHole(parts, uc, cv, hu, vHalf, extent, depthHalf, role, accentRole, false);
+  } else {
+    addSlabWithRectHole(parts, cv, uc, vHalf, hu, extent, depthHalf, role, accentRole, false);
+  }
+
+  // The wall between the holes.
+  const wallLow = lo.c + lo.half;
+  const wallHigh = hi.c - hi.half;
+  if (wallHigh > wallLow) {
+    box((wallLow + wallHigh) / 2, cv, (wallHigh - wallLow) / 2, vHalf, role);
+  }
+
+  // Fill above and below whichever hole is shorter than the window.
+  for (const hole of [lo, hi]) {
+    if (hole.half >= vHalf) continue;
+    const fill = (vHalf - hole.half) / 2;
+    const offset = (vHalf + hole.half) / 2;
+    box(hole.c, cv + offset, hole.half, fill, role);
+    box(hole.c, cv - offset, hole.half, fill, role);
+  }
+
+  for (const hole of [lo, hi]) {
+    if (axis === 'x') addRectLips(parts, hole.c, cv, hole.half, hole.half, depthHalf, accentRole);
+    else addRectLips(parts, cv, hole.c, hole.half, hole.half, depthHalf, accentRole);
+  }
+}
+
+/** Moves every part from index `from` onward by `dz` along Z. */
+export function offsetPartsZ(parts: ObstaclePart[], from: number, dz: number): void {
+  for (let i = from; i < parts.length; i += 1) parts[i]!.oz += dz;
 }
 
 /**

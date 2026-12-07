@@ -105,6 +105,16 @@ export function registerNearMiss(state: ScoreState, tier: NearMissTier): number 
   return points;
 }
 
+/**
+ * Awards an archetype's optional bonus, such as threading a split gate's
+ * narrow slot. Multiplied like a near miss, which it usually comes with.
+ */
+export function registerBonus(state: ScoreState, reward: number): number {
+  const points = Math.round(reward * state.combo * state.survivalMultiplier);
+  state.score += points;
+  return points;
+}
+
 /** Survival trickle. Not combo-multiplied, but scaled by the survival milestone. */
 export function registerSurvival(state: ScoreState, dt: number): void {
   state.score += SCORE.SURVIVAL_PER_SECOND * state.survivalMultiplier * dt;

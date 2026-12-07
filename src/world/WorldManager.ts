@@ -24,6 +24,8 @@ export interface WorldEvent {
   obstacleId: number;
   /** Closest surface-to-surface approach recorded while crossing. */
   minSurfaceDistance: number;
+  /** On CLEAR: the player took the way through that earns the body's bonus. */
+  bonus: boolean;
 }
 
 /** Reusable event slots, so a step allocates nothing. */
@@ -43,7 +45,13 @@ export class WorldManager {
     this.tunnel = new Tunnel(difficulty);
     this.generator = new ObstacleGenerator(factory, difficulty, rng);
     for (let i = 0; i < EVENT_CAPACITY; i += 1) {
-      this.events.push({ kind: 'CLEAR', type: 'STATIC_GATE', obstacleId: 0, minSurfaceDistance: 0 });
+      this.events.push({
+        kind: 'CLEAR',
+        type: 'STATIC_GATE',
+        obstacleId: 0,
+        minSurfaceDistance: 0,
+        bonus: false,
+      });
     }
   }
 
@@ -74,6 +82,7 @@ export class WorldManager {
     type: ObstacleType,
     obstacleId: number,
     minSurfaceDistance: number,
+    bonus = false,
   ): void {
     if (this.eventCount >= EVENT_CAPACITY) return;
     const slot = this.events[this.eventCount]!;
@@ -81,6 +90,7 @@ export class WorldManager {
     slot.type = type;
     slot.obstacleId = obstacleId;
     slot.minSurfaceDistance = minSurfaceDistance;
+    slot.bonus = bonus;
     this.eventCount += 1;
   }
 
@@ -113,6 +123,12 @@ export class WorldManager {
         if (sweep.crossed && sweep.minSurfaceDistance < obstacle.minSurfaceDistance) {
           obstacle.minSurfaceDistance = sweep.minSurfaceDistance;
         }
+        // Where the player was as the body's centre plane went by.
+        if (zPrev < 0 && zCur >= 0) {
+          const u = -zPrev / (zCur - zPrev);
+          obstacle.crossX = player.prevX + (player.x - player.prevX) * u;
+          obstacle.crossY = player.prevY + (player.y - player.prevY) * u;
+        }
         if (sweep.collided) {
           obstacle.hasCollided = true;
           this.pushEvent('COLLIDE', obstacle.type, obstacle.id, sweep.minSurfaceDistance);
@@ -121,7 +137,17 @@ export class WorldManager {
         // Cleared once the trailing face is behind the player.
         if (zCur - obstacle.depthHalf > WORLD.CLEAR_Z) {
           obstacle.state = 'CLEARED';
-          this.pushEvent('CLEAR', obstacle.type, obstacle.id, obstacle.minSurfaceDistance);
+          // A bonus needs a real crossing, not a body that spawned past the player.
+          const bonus =
+            Number.isFinite(obstacle.minSurfaceDistance) &&
+            obstacle.bonusAt(obstacle.crossX, obstacle.crossY);
+          this.pushEvent(
+            'CLEAR',
+            obstacle.type,
+            obstacle.id,
+            obstacle.minSurfaceDistance,
+            bonus,
+          );
         }
       }
 

@@ -12,11 +12,13 @@
 
 import type { SoundId } from '../config/AudioConfig';
 import { CAMERA, IMPACT, SPEED, TIMING } from '../config/GameConfig';
+import { BONUS } from '../config/ScoreConfig';
 import { VISUAL } from '../config/VisualConfig';
 import { nearMissTier } from './CollisionSystem';
 import { DifficultyManager, createDifficultyState } from './DifficultyManager';
 import { EMPTY_INPUT, createPlayer, effectiveLateralSpeed, resetPlayer, stepPlayer } from './Player';
 import {
+  registerBonus,
   registerClear,
   registerNearMiss,
   registerSurvival,
@@ -42,6 +44,8 @@ export interface GameHooks {
   onShake?: (amount: number) => void;
   onNearMiss?: (tier: NearMissTier, points: number) => void;
   onComboMilestone?: (multiplier: number) => void;
+  /** An archetype's optional bonus was earned, such as threading a split gate. */
+  onBonus?: (label: string, points: number) => void;
   /** A survival milestone was reached; points now carry `multiplier`. */
   onSurvivalMilestone?: (multiplier: number, label: string) => void;
   onRunEnded?: () => void;
@@ -239,6 +243,13 @@ export class Game {
         const points = registerNearMiss(this.score, tier);
         this.hooks.onNearMiss?.(tier, points);
         this.hooks.onSound?.('NEAR_MISS');
+      }
+
+      if (event.bonus) {
+        const points = registerBonus(this.score, BONUS.THREAD_REWARD);
+        this.hooks.onBonus?.(BONUS.THREAD_LABEL, points);
+        // One cue per clear: a near miss has already played it.
+        if (tier === 'NONE') this.hooks.onSound?.('NEAR_MISS');
       }
 
       // Combos are silent: the HUD counter and a notification every few clears.

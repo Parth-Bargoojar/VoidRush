@@ -86,7 +86,13 @@ export type ObstacleType =
   | 'ROTATING_CROSS'
   | 'FAN'
   | 'CAGE'
-  | 'COMBINATION';
+  | 'COMBINATION'
+  | 'ORBIT_GATE'
+  | 'FEINT_GATE'
+  | 'SPLIT_GATE'
+  | 'IRIS'
+  | 'PENDULUM'
+  | 'SERPENT';
 
 export type ObstacleLifecycle = 'IDLE' | 'APPROACHING' | 'CLEARED' | 'CONSUMED';
 
@@ -110,6 +116,14 @@ export interface ObstacleSpawnConfig {
   targetY: number;
   /** Half-extent the opening must provide. */
   openingHalf: number;
+  /**
+   * Optional per-axis half-extents for a rectangular opening. Only the static
+   * gate reads them, when the generator's safe fallback has to cover a region
+   * rather than a point (see `ReachabilityResult.slackX`). Each defaults to
+   * `openingHalf`.
+   */
+  openingHalfX?: number;
+  openingHalfY?: number;
   /** Normalised difficulty at spawn time, in [0, 1]. */
   difficulty: number;
   /** Overdrive at spawn time, in [0, 1). Omitted means none. */
@@ -337,7 +351,7 @@ export interface PersistedStats {
 
 export interface HudEvent {
   id: number;
-  kind: 'NEAR_MISS' | 'COMBO' | 'MILESTONE';
+  kind: 'NEAR_MISS' | 'COMBO' | 'MILESTONE' | 'BONUS';
   label: string;
   value: number;
 }

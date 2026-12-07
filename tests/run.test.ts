@@ -8,6 +8,7 @@ import { DIFFICULTY } from '../src/config/DifficultyConfig';
 import { WORLD } from '../src/config/GameConfig';
 import { Game, stepsForSeconds } from '../src/game/Game';
 import { DifficultyManager } from '../src/game/DifficultyManager';
+import { ALL_OBSTACLE_TYPES } from '../src/obstacles/ObstacleFactory';
 import type { InputState, ObstacleType } from '../src/types';
 import { AutopilotBot, DT } from './helpers';
 
@@ -52,18 +53,7 @@ describe('a single three-minute run', () => {
     const { typesSeen, game } = surviveRun(20260812, 180);
     expect(game.time).toBeGreaterThan(175);
 
-    const expected: ObstacleType[] = [
-      'STATIC_GATE',
-      'CROSS',
-      'RING',
-      'BULLSEYE',
-      'MOVING_GATE',
-      'ROTATING_RING',
-      'ROTATING_CROSS',
-      'FAN',
-      'CAGE',
-      'COMBINATION',
-    ];
+    const expected = ALL_OBSTACLE_TYPES;
     for (const type of expected) {
       expect(typesSeen.has(type), `${type} never appeared in a 3-minute run`).toBe(true);
     }

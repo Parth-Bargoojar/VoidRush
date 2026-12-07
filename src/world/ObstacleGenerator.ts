@@ -9,10 +9,12 @@
  *
  * [PRD 21] If every candidate fails, a guaranteed-safe fallback is emitted: a
  * static gate with the widest legal opening, centred exactly where the player
- * already is.
+ * already is. After a split gate the player may be in either of two holes, so
+ * the fallback's opening is widened to cover the whole region they could be in.
  */
 
 import { TYPE_WEIGHTS } from '../config/DifficultyConfig';
+import { LARGEST_REQUIRED_OPENING } from '../config/ArchetypeConfig';
 import { GENERATION, MOVEMENT, WORLD } from '../config/GameConfig';
 import type { DifficultyManager } from '../game/DifficultyManager';
 import { createDifficultyState } from '../game/DifficultyManager';
@@ -21,8 +23,9 @@ import type { BaseObstacle } from '../obstacles/Obstacle';
 import {
   validateReachability,
   type ReachabilityRequest,
+  type ReachabilityResult,
 } from '../obstacles/ReachabilityValidator';
-import { OPENING_BOUND } from '../obstacles/shapes';
+import { OPENING_BOUND, minimumOpening } from '../obstacles/shapes';
 import { weightedPick } from '../utils/Random';
 import { clamp } from '../utils/MathUtils';
 import type { DifficultyState, ObstacleType, RngLike } from '../types';
@@ -42,13 +45,21 @@ export class ObstacleGenerator {
   private rng: RngLike;
   private lateralSpeed = MOVEMENT.MAX_LATERAL_SPEED;
 
-  /** Where the player provably is after the last committed obstacle. */
+  /**
+   * Where the player provably is after the last committed obstacle: the centre
+   * of a region, and its per-axis half-extent (zero unless that obstacle had
+   * more than one way through).
+   */
   private prevX = 0;
   private prevY = 0;
+  private prevSlackX = 0;
+  private prevSlackY = 0;
   private prevTCross = 0;
   /** Accumulated distance at which the next obstacle should reach z = 0. */
   private nextZeroDistance = 0;
   private nextId = 1;
+  /** Development aid: when set, every candidate is this archetype. */
+  private typeOverride: ObstacleType | null = null;
 
   readonly stats: GenerationStats = {
     generated: 0,
@@ -76,6 +87,8 @@ export class ObstacleGenerator {
     this.lateralSpeed = lateralSpeed;
     this.prevX = 0;
     this.prevY = 0;
+    this.prevSlackX = 0;
+    this.prevSlackY = 0;
     this.prevTCross = 0;
     // The first obstacle is a full spacing beyond the spawn plane, so the run
     // opens with clear air rather than an immediate wall.
@@ -106,6 +119,15 @@ export class ObstacleGenerator {
   }
 
   /**
+   * Development aid: forces every candidate to one archetype, or restores the
+   * difficulty tables with `null`. Survives `reset`, so it holds across runs.
+   * Every candidate is still proved, and the fallback still applies.
+   */
+  setTypeOverride(type: ObstacleType | null): void {
+    this.typeOverride = type;
+  }
+
+  /**
    * Builds and proves the next obstacle in the sequence, advancing the planner.
    */
   generate(): BaseObstacle {
@@ -120,6 +142,8 @@ export class ObstacleGenerator {
       lateralSpeed: this.lateralSpeed,
       tau: MOVEMENT.TAU,
       reachMargin: state.reachMargin,
+      prevSlackX: this.prevSlackX,
+      prevSlackY: this.prevSlackY,
     };
 
     this.lastRequest = request;
@@ -131,13 +155,15 @@ export class ObstacleGenerator {
 
     for (let attempt = 0; attempt < GENERATION.MAX_ATTEMPTS; attempt += 1) {
       this.stats.attempts += 1;
-      const type = weightedPick(this.rng, table);
+      // The pick is drawn even under an override, so overriding the type
+      // leaves the rest of the random sequence unchanged.
+      const picked = weightedPick(this.rng, table);
+      const type = this.typeOverride ?? picked;
       const candidate = this.buildCandidate(type, zeroDistance, tCross, state);
       const proof = validateReachability(candidate, tCross, request);
       if (proof.ok) {
-        this.prevX = proof.exitX;
+        this.commitRegion(proof);
         exitTCross = proof.exitTCross;
-        this.prevY = proof.exitY;
         committed = candidate;
         break;
       }
@@ -147,24 +173,43 @@ export class ObstacleGenerator {
     if (!committed) {
       committed = this.buildFallback(zeroDistance, tCross, state);
       const proof = validateReachability(committed, tCross, request);
-      this.prevX = proof.ok ? proof.exitX : committed.plannedX;
+      if (proof.ok) {
+        this.commitRegion(proof);
+      } else {
+        this.prevX = committed.plannedX;
+        this.prevY = committed.plannedY;
+        this.prevSlackX = 0;
+        this.prevSlackY = 0;
+      }
       exitTCross = proof.ok ? proof.exitTCross : tCross;
-      this.prevY = proof.ok ? proof.exitY : committed.plannedY;
       this.lastUsedFallback = true;
       this.stats.fallbacks += 1;
     }
 
     // The next obstacle is planned from when the player actually leaves this
-    // one: for a combination that is its last layer, after its centre.
+    // one: for a combination that is its last layer, after its centre. A body
+    // that trails far behind its origin pushes the next one back by as much,
+    // so the gap after it is a full spacing.
     this.prevTCross = exitTCross;
-    this.nextZeroDistance = zeroDistance + state.spacing;
+    this.nextZeroDistance = zeroDistance + committed.trailingLength + state.spacing;
     this.stats.generated += 1;
     this.stats.byType.set(committed.type, (this.stats.byType.get(committed.type) ?? 0) + 1);
 
     return committed;
   }
 
-  /** Samples a target inside the reach envelope and builds that archetype. */
+  private commitRegion(proof: ReachabilityResult): void {
+    this.prevX = proof.regionX;
+    this.prevY = proof.regionY;
+    this.prevSlackX = proof.slackX;
+    this.prevSlackY = proof.slackY;
+  }
+
+  /**
+   * Samples a target inside the reach envelope and builds that archetype. With
+   * a region rather than a point to start from, the envelope shrinks by the
+   * region's half-extent, so every point of it can still make the distance.
+   */
   private buildCandidate(
     type: ObstacleType,
     zeroDistance: number,
@@ -176,8 +221,8 @@ export class ObstacleGenerator {
     const budget = this.lateralSpeed * usable * GENERATION.REACH_SAFETY;
     const bound = Math.max(0, OPENING_BOUND - state.openingHalf);
 
-    const targetX = this.sampleAxis(this.prevX, budget, bound);
-    const targetY = this.sampleAxis(this.prevY, budget, bound);
+    const targetX = this.sampleAxis(this.prevX, Math.max(0, budget - this.prevSlackX), bound);
+    const targetY = this.sampleAxis(this.prevY, Math.max(0, budget - this.prevSlackY), bound);
 
     const obstacle = this.factory.acquire(type);
     obstacle.spawn(
@@ -199,28 +244,61 @@ export class ObstacleGenerator {
     return obstacle;
   }
 
-  /** [PRD 21] The guaranteed-safe shape: widest gap, centred where the player is. */
+  /**
+   * [PRD 21] The guaranteed-safe shape: widest gap, centred where the player
+   * is. When the player may be anywhere in a region, the gap is a rectangle
+   * that covers the whole region plus the opening the validator demands, so
+   * no point of it has to move at all. Split gates only place their holes
+   * where that rectangle fits inside the opening bound.
+   */
   private buildFallback(
     zeroDistance: number,
     tCross: number,
     state: DifficultyState,
   ): BaseObstacle {
-    const bound = Math.max(0, OPENING_BOUND - state.openingHalf);
     const obstacle = this.factory.acquire('STATIC_GATE');
-    obstacle.spawn(
-      {
-        id: this.nextId,
-        z: WORLD.SPAWN_Z,
-        tCross,
-        targetX: clamp(this.prevX, -bound, bound),
-        targetY: clamp(this.prevY, -bound, bound),
-        openingHalf: state.openingHalf,
-        difficulty: state.d,
-        overdrive: state.overdrive,
-        speed: state.speed,
-      },
-      this.rng,
-    );
+    const hasSlack = this.prevSlackX > 0 || this.prevSlackY > 0;
+    if (!hasSlack) {
+      const bound = Math.max(0, OPENING_BOUND - state.openingHalf);
+      obstacle.spawn(
+        {
+          id: this.nextId,
+          z: WORLD.SPAWN_Z,
+          tCross,
+          targetX: clamp(this.prevX, -bound, bound),
+          targetY: clamp(this.prevY, -bound, bound),
+          openingHalf: state.openingHalf,
+          difficulty: state.d,
+          overdrive: state.overdrive,
+          speed: state.speed,
+        },
+        this.rng,
+      );
+    } else {
+      // Never below what any difficulty demands, so the rectangle is valid
+      // whatever the reach margin.
+      const cover = Math.max(minimumOpening(state.reachMargin), LARGEST_REQUIRED_OPENING);
+      const halfX = this.prevSlackX + cover;
+      const halfY = this.prevSlackY + cover;
+      const boundX = Math.max(0, OPENING_BOUND - halfX);
+      const boundY = Math.max(0, OPENING_BOUND - halfY);
+      obstacle.spawn(
+        {
+          id: this.nextId,
+          z: WORLD.SPAWN_Z,
+          tCross,
+          targetX: clamp(this.prevX, -boundX, boundX),
+          targetY: clamp(this.prevY, -boundY, boundY),
+          openingHalf: state.openingHalf,
+          openingHalfX: halfX,
+          openingHalfY: halfY,
+          difficulty: state.d,
+          overdrive: state.overdrive,
+          speed: state.speed,
+        },
+        this.rng,
+      );
+    }
     this.nextId += 1;
     obstacle.zeroDistance = zeroDistance;
     return obstacle;

@@ -5,12 +5,14 @@
  * identical play.
  */
 
+import { SERPENT } from '../src/config/ArchetypeConfig';
 import { TIMING, WORLD } from '../src/config/GameConfig';
 import { Game } from '../src/game/Game';
 import { effectiveLateralSpeed } from '../src/game/Player';
 import { CombinationObstacle } from '../src/obstacles/CombinationObstacle';
 import type { BaseObstacle } from '../src/obstacles/Obstacle';
 import { ObstacleFactory } from '../src/obstacles/ObstacleFactory';
+import { SerpentTube, type BorePoint } from '../src/obstacles/SerpentTube';
 import { DifficultyManager } from '../src/game/DifficultyManager';
 import { ObstacleGenerator } from '../src/world/ObstacleGenerator';
 import { Rng } from '../src/utils/Random';
@@ -81,8 +83,17 @@ export class AutopilotBot {
     }
 
     const engaged = this.aimSetAt >= 0 && game.time >= this.aimSetAt;
-    const goalX = engaged ? this.aimX : game.player.x;
-    const goalY = engaged ? this.aimY : game.player.y;
+    let goalX = engaged ? this.aimX : game.player.x;
+    let goalY = engaged ? this.aimY : game.player.y;
+
+    // A serpent is flown, not crossed: hold the bore's centre line exactly as
+    // the validator's reference pilot does.
+    const tube = this.nearestSerpent(game);
+    if (engaged && tube) {
+      tube.pathAt(game.time + DT + SERPENT.PILOT_LOOKAHEAD, BORE);
+      goalX = BORE.x;
+      goalY = BORE.y;
+    }
 
     const dx = goalX - game.player.x;
     const dy = goalY - game.player.y;
@@ -93,6 +104,17 @@ export class AutopilotBot {
     out.down = dy < -dead;
     out.up = dy > dead;
     return out;
+  }
+
+  /** The serpent the player is about to enter or is inside, if any. */
+  private nearestSerpent(game: Game): SerpentTube | null {
+    let best: BaseObstacle | null = null;
+    for (const obstacle of game.world.active) {
+      if (obstacle.state !== 'APPROACHING') continue;
+      if (obstacle.z - obstacle.depthHalf > WORLD.CLEAR_Z) continue;
+      if (best === null || obstacle.zeroDistance < best.zeroDistance) best = obstacle;
+    }
+    return best instanceof SerpentTube ? best : null;
   }
 
   /**
@@ -206,3 +228,5 @@ export function scriptedInput(step: number, out: InputState): InputState {
   out.right = phase === 3;
   return out;
 }
+
+const BORE: BorePoint = { x: 0, y: 0 };

@@ -107,6 +107,11 @@ export function oscillationPeakSpeedFor(d: number, overdrive = 0): number {
  * so the player can learn the controls without a tutorial.
  * [PRD Phase 2 — BUILD] introduces moving and rotating obstacles.
  * [PRD Phase 3 — INTENSE] introduces combinations.
+ *
+ * The second-wave archetypes follow the same ladder: the split gate and iris
+ * test positioning only, so they arrive in BUILD; the orbit, feint, pendulum
+ * and serpent ask for prediction or continuous steering, so they wait for
+ * INTENSE.
  */
 export const TYPE_WEIGHTS: Readonly<Record<DifficultyTier, ReadonlyArray<readonly [ObstacleType, number]>>> =
   Object.freeze({
@@ -125,6 +130,9 @@ export const TYPE_WEIGHTS: Readonly<Record<DifficultyTier, ReadonlyArray<readonl
       ['ROTATING_RING', 2],
       ['FAN', 2],
       ['CAGE', 2],
+      // Second wave: introduced gently, one new skill at a time.
+      ['SPLIT_GATE', 2],
+      ['IRIS', 1],
     ] as ReadonlyArray<readonly [ObstacleType, number]>),
     INTENSE: Object.freeze([
       ['STATIC_GATE', 2],
@@ -137,6 +145,12 @@ export const TYPE_WEIGHTS: Readonly<Record<DifficultyTier, ReadonlyArray<readonl
       ['FAN', 3],
       ['CAGE', 3],
       ['COMBINATION', 3],
+      ['SPLIT_GATE', 2],
+      ['IRIS', 2],
+      ['ORBIT_GATE', 2],
+      ['FEINT_GATE', 2],
+      ['PENDULUM', 2],
+      ['SERPENT', 1],
     ] as ReadonlyArray<readonly [ObstacleType, number]>),
     OVERLOAD: Object.freeze([
       ['STATIC_GATE', 1],
@@ -149,10 +163,23 @@ export const TYPE_WEIGHTS: Readonly<Record<DifficultyTier, ReadonlyArray<readonl
       ['FAN', 4],
       ['CAGE', 3],
       ['COMBINATION', 5],
+      ['SPLIT_GATE', 2],
+      ['IRIS', 2],
+      ['ORBIT_GATE', 3],
+      ['FEINT_GATE', 2],
+      ['PENDULUM', 3],
+      ['SERPENT', 2],
     ] as ReadonlyArray<readonly [ObstacleType, number]>),
   });
 
-/** Sub-types a combination obstacle may stack. Combinations never nest. */
+/**
+ * Sub-types a combination obstacle may stack. Combinations never nest.
+ *
+ * Of the second wave only the orbit gate and the iris are members: both are a
+ * single opening the validator can chain through. A split gate widens the exit
+ * region, a feint gate needs a long lead to stay fair, a pendulum's window is
+ * too wide to stack, and a serpent is proved by its own flight test.
+ */
 export const COMBINATION_MEMBERS: ReadonlyArray<ObstacleType> = Object.freeze([
   'STATIC_GATE',
   'RING',
@@ -161,4 +188,6 @@ export const COMBINATION_MEMBERS: ReadonlyArray<ObstacleType> = Object.freeze([
   'ROTATING_CROSS',
   'ROTATING_RING',
   'FAN',
+  'ORBIT_GATE',
+  'IRIS',
 ]);
