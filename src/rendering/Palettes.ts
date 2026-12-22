@@ -10,7 +10,7 @@
  * then coloured tunnel, then bright obstacle". The tunnel *base* is derived by
  * darkening the palette's depth tone until it clears the contrast threshold
  * numerically, while the doc-specified saturated tone survives at full strength
- * on accent blocks, lighting and fog. Nothing here is judged by eye.
+ * on the light rails. Nothing here is judged by eye.
  *
  * This module imports no Three.js, so the contrast rule is testable in Node.
  */
@@ -24,16 +24,20 @@ import { TIER_PALETTE } from '../config/VisualConfig';
 export interface ResolvedPalette {
   readonly id: string;
   readonly name: string;
-  /** Scene background and fog. */
+  /** Page background behind the canvas. */
   readonly background: number;
-  /** Tunnel wall blocks. Darkened until obstacles clear the contrast bar. */
+  /** The tone obstacles are held to. Darkened until obstacles clear the contrast bar. */
   readonly tunnelBase: number;
-  /** Emissive tunnel accent blocks; the doc's saturated environment tone. */
+  /** Light rails and painted markings; the doc's saturated environment tone. */
   readonly tunnelAccent: number;
   readonly obstaclePrimary: number;
   readonly obstacleSecondary: number;
   /** Gap boundary / emissive highlight. */
   readonly obstacleAccent: number;
+  /** Hull paint, ring light and haze, as specified. */
+  readonly wall: number;
+  readonly light: number;
+  readonly haze: number;
   /** Measured contrast of the primary obstacle tone against the tunnel base. */
   readonly measuredContrast: number;
 }
@@ -59,6 +63,9 @@ function resolve(spec: PaletteSpec): ResolvedPalette {
     obstaclePrimary,
     obstacleSecondary: lift(spec.obstacleSecondary),
     obstacleAccent: lift(spec.emissive),
+    wall: spec.wall,
+    light: spec.light,
+    haze: spec.haze,
     measuredContrast: contrastRatio(obstaclePrimary, tunnelBase),
   };
 }
@@ -88,6 +95,9 @@ export function blendPalettes(
     obstaclePrimary: lerpColor(from.obstaclePrimary, to.obstaclePrimary, t),
     obstacleSecondary: lerpColor(from.obstacleSecondary, to.obstacleSecondary, t),
     obstacleAccent: lerpColor(from.obstacleAccent, to.obstacleAccent, t),
+    wall: lerpColor(from.wall, to.wall, t),
+    light: lerpColor(from.light, to.light, t),
+    haze: lerpColor(from.haze, to.haze, t),
     measuredContrast: Math.min(from.measuredContrast, to.measuredContrast),
   };
 }

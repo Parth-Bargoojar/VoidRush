@@ -58,6 +58,8 @@ export class ObstacleGenerator {
   /** Accumulated distance at which the next obstacle should reach z = 0. */
   private nextZeroDistance = 0;
   private nextId = 1;
+  /** The last committed archetype, so the same one rarely comes twice running. */
+  private lastType: ObstacleType | null = null;
   /** Development aid: when set, every candidate is this archetype. */
   private typeOverride: ObstacleType | null = null;
 
@@ -94,6 +96,7 @@ export class ObstacleGenerator {
     // flight rather than distance so it reads the same whatever the speed.
     this.nextZeroDistance = this.difficulty.distanceAt(DIFFICULTY.FIRST_OBSTACLE_SECONDS);
     this.nextId = 1;
+    this.lastType = null;
     this.stats.generated = 0;
     this.stats.fallbacks = 0;
     this.stats.attempts = 0;
@@ -157,7 +160,8 @@ export class ObstacleGenerator {
       this.stats.attempts += 1;
       // The pick is drawn even under an override, so overriding the type
       // leaves the rest of the random sequence unchanged.
-      const picked = weightedPick(this.rng, table);
+      let picked = weightedPick(this.rng, table);
+      if (picked === this.lastType) picked = weightedPick(this.rng, table);
       const type = this.typeOverride ?? picked;
       const candidate = this.buildCandidate(type, zeroDistance, tCross, state);
       const proof = validateReachability(candidate, tCross, request);
@@ -192,6 +196,7 @@ export class ObstacleGenerator {
     // so the gap after it is a full spacing.
     this.prevTCross = exitTCross;
     this.nextZeroDistance = zeroDistance + committed.trailingLength + state.spacing;
+    this.lastType = committed.type;
     this.stats.generated += 1;
     this.stats.byType.set(committed.type, (this.stats.byType.get(committed.type) ?? 0) + 1);
 

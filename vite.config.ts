@@ -32,7 +32,7 @@ export default defineConfig({
         name: 'VOIDRUSH',
         short_name: 'VOIDRUSH',
         description:
-          'A first-person endless flight through a voxel tunnel. Dodge, thread the gap, go faster.',
+          'A first-person endless flight through a neon-lit steel tunnel. Dodge, thread the gap, go faster.',
         // Relative to the manifest, so this is `/` on a root deploy and still
         // correct if the build (base: './') is served from a sub-path.
         start_url: './',

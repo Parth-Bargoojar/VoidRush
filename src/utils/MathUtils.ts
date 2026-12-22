@@ -86,6 +86,33 @@ export function pointToBoxDistance(
   return Math.max(dx, Math.max(dy, dz));
 }
 
+/**
+ * Distance from a point to the surface of a flat ring about the Z axis, between
+ * radii `inner` and `outer`. Negative when the point is inside the solid. With
+ * `inner` zero the ring is a disc.
+ */
+export function pointToRingDistance(
+  px: number,
+  py: number,
+  pz: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  inner: number,
+  outer: number,
+  hz: number,
+): number {
+  const dx = px - cx;
+  const dy = py - cy;
+  const r = Math.sqrt(dx * dx + dy * dy);
+  const radial = inner > 0 ? Math.max(inner - r, r - outer) : r - outer;
+  const depth = Math.abs(pz - cz) - hz;
+  const or = Math.max(radial, 0);
+  const oz = Math.max(depth, 0);
+  if (or > 0 || oz > 0) return Math.sqrt(or * or + oz * oz);
+  return Math.max(radial, depth);
+}
+
 /** Formats seconds as M:SS for the HUD and results screen. */
 export function formatTime(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));

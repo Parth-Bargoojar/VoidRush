@@ -68,7 +68,7 @@ function Slider({ label, hint, value, min, max, step, format, onChange }: Slider
   const id = `setting-${label.replace(/\s+/g, '-').toLowerCase()}`;
   const fill = ((value - min) / (max - min)) * 100;
   return (
-    <div className="field">
+    <div className="field field--slider">
       <div className="field__header">
         <label className="field__label" htmlFor={id}>
           {label}
@@ -112,7 +112,7 @@ function Choice<T extends string>({
 }: ChoiceProps<T>): JSX.Element {
   const labelId = `choice-${label.replace(/\s+/g, '-').toLowerCase()}`;
   return (
-    <div className="field">
+    <div className="field field--choice">
       <div className="field__header">
         <span className="field__label" id={labelId}>
           {label}

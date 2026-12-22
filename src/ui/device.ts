@@ -170,9 +170,9 @@ export function useFullscreen(): boolean {
 /* ------------------------------------------------------------------ *
  * Orientation
  *
- * VOIDRUSH is designed for landscape on phones and tablets: the tunnel gets the
- * full width of the screen and tilt is calibrated for a sideways grip. Portrait
- * still plays; the interface only suggests a rotation (see RotateHint).
+ * On phones and tablets VOIDRUSH plays in landscape only: the tunnel gets the
+ * full width of the screen and tilt is calibrated for a sideways grip. Held
+ * upright, RotateGate replaces every screen and no run can start or resume.
  * ------------------------------------------------------------------ */
 
 const PORTRAIT_QUERY = '(orientation: portrait)';
@@ -216,17 +216,31 @@ export function isPortrait(): boolean {
   return mediaList(PORTRAIT_QUERY)?.matches ?? false;
 }
 
-/**
- * True on phones and tablets, where landscape is the intended orientation.
- * Keyed on the primary pointer, not on recent touches, so a touchscreen laptop
- * is never asked to rotate.
- */
-export function landscapeRequired(): boolean {
-  return mediaList(COARSE_QUERY)?.matches ?? false;
+/** The shorter side of a phone's screen, in CSS pixels, is always under this. */
+const PHONE_MAX_SHORT_SIDE = 600;
+
+function shortSide(): number {
+  return typeof screen === 'undefined' ? Infinity : Math.min(screen.width, screen.height);
 }
 
-/** True while a touch device is held in portrait, where landscape is suggested. */
-export function useRotateSuggested(): boolean {
+/** A tablet rather than a phone, for wording. */
+export function isTablet(): boolean {
+  return shortSide() >= PHONE_MAX_SHORT_SIDE;
+}
+
+/**
+ * True on phones and tablets, which play in landscape only. Keyed on the
+ * primary pointer, not on recent touches, so a touchscreen laptop or a narrow
+ * desktop window is never asked to rotate. Some phones with a stylus claim a
+ * fine pointer; their screen size gives them away.
+ */
+export function landscapeRequired(): boolean {
+  if (mediaList(COARSE_QUERY)?.matches) return true;
+  return navigator.maxTouchPoints > 0 && !isTablet();
+}
+
+/** True while a phone or tablet is held upright, where the game does not play. */
+export function useRotateRequired(): boolean {
   const portrait = useSyncExternalStore(subscribePortrait, isPortrait, () => false);
   const coarse = useSyncExternalStore(subscribeCoarse, landscapeRequired, () => false);
   return portrait && coarse;

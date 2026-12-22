@@ -17,7 +17,7 @@
  */
 
 import type { CollisionVolume, ObstacleSpawnConfig, ObstacleType, RngLike } from '../types';
-import { BaseObstacle, type RenderBody } from './Obstacle';
+import { BaseObstacle, createVolume, type RenderBody } from './Obstacle';
 
 /** One rigid piece of a compound obstacle. Filled in by its owner. */
 export class ObstacleBody extends BaseObstacle {
@@ -61,9 +61,11 @@ export abstract class CompoundObstacle extends BaseObstacle {
         const src = this.scratch[i]!;
         let slot = out[written];
         if (slot === undefined) {
-          slot = { cx: 0, cy: 0, cz: 0, hx: 0, hy: 0, hz: 0, rot: 0 };
+          slot = createVolume();
           out[written] = slot;
         }
+        slot.ring = src.ring;
+        slot.inner = src.inner;
         slot.cx = src.cx;
         slot.cy = src.cy;
         slot.cz = src.cz;

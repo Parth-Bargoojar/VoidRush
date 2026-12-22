@@ -281,7 +281,7 @@ this build (documentation only); the entire game was implemented from scratch.
 | Obstacles | Complete — 10 archetypes (PRD's 8, plus Rotating Ring and Combination) |
 | Fairness | Complete — every obstacle proved passable before it is committed |
 | UI | Complete — menu, HUD, pause, results, settings, credits |
-| Audio | Complete — procedural synthwave soundtrack (tempo follows speed), optional `public/soundtrack.mp3` override |
+| Audio | Complete — four synthesised themes, a new one each run (tempo and arrangement follow speed), optional `public/soundtrack.mp3` override |
 | Persistence | Complete — validated, corruption-tolerant |
 | Tests | 272 passing across 19 files (as of §23) |
 | Soak | Passing — 5 simulated minutes × 10 seeds × 2 bot profiles |
@@ -339,12 +339,30 @@ into world space, and the renderer builds its instance matrices from the *same*
 list. A solid that is visible but not collidable cannot exist by construction,
 and a test asserts the counts match for every archetype.
 
-### Rendering cost is per body, not per box
+### Rendering cost is per body, not per part
 
-Instance matrices are baked once in each obstacle's local space when it spawns.
-Per frame only the body's own transform moves — one position and one rotation
-per obstacle regardless of how many hundreds of boxes it contains. Measured
-draw calls during gameplay: **1**.
+Obstacle parts are oriented boxes and flat rings, written once into instance
+attributes when a body spawns. Per frame only the body's own transform moves.
+The whole tunnel is two draw calls and advances by a single uniform. A typical
+frame in play is 20–70 draw calls and 5 materials.
+
+### Rendering overhaul (supersedes the voxel look)
+
+- **Obstacle set:** 12 types. Cross, Rotating Cross, Cage and Orbit Gate were
+  removed: each repeated a skill another type asks for better. Beams carry their
+  own rotation, so blades are straight at every angle.
+- **Shading (`Shading.ts`, `Materials.ts`):** light rings sit every 45 units and
+  four light rails run down the diagonals. The shaders evaluate that known layout
+  directly, for both light and reflections, so there are no light objects, shadow
+  maps or environment maps.
+- **Surface detail (`SurfaceTextures.ts`):** two 1024² textures drawn by the GPU
+  at start-up. Nothing is downloaded. They are redrawn after a lost context.
+- **Post (`PostProcessing.ts`):** linear HDR target with MSAA, then bloom,
+  exposure, ACES tone mapping and the existing impact and overload effects.
+- **Auto quality (`Renderer.ts`, `GpuTimer.ts`):** driven by measured GPU time
+  where the browser has timer queries, by frame interval otherwise.
+- **Near miss:** `COLLISION.NEAR_MISS_CLOSE` went from 1.5 to 1.3, to keep the
+  near-miss rate inside its 15–35% target with the rebuilt obstacles.
 
 ---
 
@@ -538,7 +556,8 @@ Owner-directed changes, made on top of §21.
 
 | # | Change | Where |
 |---|---|---|
-| P1 | **Soundtrack.** A lookahead-scheduled synthwave sequencer: kick, off-beat hats, eighth-note bass and a sixteenth-note arpeggio over Am-F-C-G. Tempo runs from 112 to 158 BPM with forward speed, and layers join as the run speeds up. If the build finds `public/soundtrack.mp3` (checked at build time, so there is never a 404 at runtime), that track fades in instead and falls back to the synth if it fails to load or play. Music starts only on a user gesture; if audio is blocked the game stays silent. | `src/audio/MusicSequencer.ts`, `AudioEngine.ts`, `SoundBank.ts`, `vite.config.ts` |
+| P1 | **Soundtrack.** Four original eight-bar themes, written as data in `MusicThemes.ts`: STEEL HORIZON (D minor synthwave, 116-164 BPM), VOID BREAKER (E minor breakbeat, 128-178), NEON CATHEDRAL (F# minor trance, 122-170) and REDLINE (C Phrygian techno, 126-180). Every run plays the next theme; the first is picked at random per visit. Tempo follows forward speed, and overdrive adds up to 8% more after speed tops out. Hats, snare, melody, double-time hats and open hats join at set speed fractions, on a bar line. Behind menus and results only muffled pads and arpeggio play. If the build finds `public/soundtrack.mp3` (checked at build time, so there is never a 404 at runtime), that track plays instead of the themes and falls back to them if it fails to load or play. Music starts only on a user gesture; if audio is blocked the game stays silent. | `src/config/MusicThemes.ts`, `src/audio/MusicSequencer.ts`, `Instruments.ts`, `AudioEngine.ts`, `vite.config.ts` |
+| P1b | **Start screen.** The camera is framed off-centre behind the menu (`CameraController.updateFraming`: tunnel to the right on wide screens, above on upright ones) and eases to the plain centred view when a run starts. The logo is drawn as SVG shapes, since no font ships. Settings and Credits dock beside the tunnel, so graphics changes are visible live. Yellow marks the next action, blue marks what is selected. | `src/ui/MainMenu.tsx`, `Wordmark.tsx`, `ui.css`, `src/rendering/CameraController.ts` |
 | P2 | **Overdrive past 150 s.** `overdrive = 1 - exp(-(t - 150) / 150)` adds up to +0.8 rad/s rotation and +2 u/s peak slide, and drives a sub-3 Hz overload colour pulse. Speed stays capped at 120. Obstacles read the same `rotationSpeedFor` / `oscillationPeakSpeedFor` helpers as the curve, so the validator judges exactly what is built. | `DifficultyConfig.ts`, `DifficultyManager.ts`, archetypes, `PostProcessing.ts` |
 | P3 | **Survival milestones.** ×1 before 60 s, ×1.5 from 60 s, ×2 from 120 s, ×3 "OVERLOAD SURVIVOR" from 180 s. The multiplier applies to clears, near misses and the survival trickle, and stacks with the combo. It shows on the HUD under the score, and each milestone is announced once. | `ScoreConfig.ts`, `ScoreSystem.ts`, `Game.ts`, `HUD.tsx` |
 | P4 | **Git.** Repository initialised; `.gitignore` covers `node_modules/`, `dist/`, `artifacts/`, `.env*`, `.vercel/` and local Claude settings. | `.gitignore` |
@@ -656,9 +675,11 @@ All tuning lives in `src/config/TiltConfig.ts`:
 - **Fallbacks.** Denied, unsupported or silent sensors switch to the joystick
   and the menu says why. A signal lost mid-run pauses with "Use touch
   controls" as a way out. Settings offers Enable / Retry tilt.
-- **Portrait** is no longer blocked. The previous full-screen rotate gate is now
-  a dismissible ROTATE DEVICE / FOR BEST EXPERIENCE card. PLAY only locks
-  landscape when the device is already sideways.
+- **Portrait** does not play on phones and tablets (owner's decision, replacing
+  the earlier dismissible hint). `RotateGate` takes the place of every screen,
+  and `VoidrushApp.setPlayBlocked` refuses to start or resume a run from any
+  input. A run in progress pauses and waits on the pause menu afterwards. PLAY
+  locks landscape where the browser allows it.
 - **Pause** stays reachable through the existing HUD ❚❚ button, top right,
   safe-area inset and outside the flight path.
 - **Viewport.** `#root` uses `100dvh` where supported. The canvas also resizes
@@ -687,7 +708,7 @@ neutral pose is never persisted.
 | T5 | Sensor loss pauses a tilt run | Carrying on would leave the ship unsteerable and kill the player for a hardware hiccup. |
 | T6 | Tilt hides the joystick unless forced on | Touch is for menus and pause in tilt mode. `touchControls: on` still shows it; inputs sum and clamp. |
 | T7 | Keyboard is always live | A tablet with a keyboard case steers either way; the sum is clamped. |
-| T8 | Hard rotate gate replaced by a hint | The brief makes orientation lock non-mandatory. Portrait plays. |
+| T8 | Landscape only on phones and tablets | Owner's decision: portrait gave a poor first impression, and a dismissible hint was easy to ignore. |
 | T9 | Resume after rotation needs a tap | Calibrating while the player is still re-gripping would record the wrong neutral pose. |
 
 ### Files
@@ -703,7 +724,7 @@ neutral pose is never persisted.
   overlay, portrait hint, gameplay touch lock), `src/types/index.ts`,
   `src/persistence/SettingsStorage.ts`, `src/ui/SettingsMenu.tsx`,
   `src/ui/PauseMenu.tsx`, `src/ui/MainMenu.tsx`, `src/ui/device.ts`,
-  `src/ui/RotateGate.tsx` → `src/ui/RotateHint.tsx`, `src/ui/ui.css`,
+  `src/ui/RotateGate.tsx`, `src/ui/ui.css`,
   `src/index.css`, `README.md`, `package.json`.
 
 ### Verification
@@ -783,13 +804,15 @@ the render loop or input.
 
 ### Icons
 
-- Sources: `public/icon.svg` (the existing brand mark, unchanged) and
-  `public/icon-maskable.svg` (the same art scaled to 0.7, so its corners sit
-  inside the 40%-radius maskable safe circle).
+- The mark is the O of the logo (`src/ui/Wordmark.tsx`): the tunnel's glowing
+  hoop, in eight segments. `scripts/generate-icons.ts` draws all of it:
+  `public/icon.svg` (rounded tile), `public/icon-maskable.svg` (full-bleed, hoop
+  inside the 40%-radius maskable safe circle) and `public/favicon.svg` (larger,
+  bolder and without the glow, so it stays sharp at 16 px).
 - `public/icons/`: `icon-192.png`, `icon-512.png`, `icon-maskable-192.png`,
   `icon-maskable-512.png`, `apple-touch-icon-180.png` (uses the safe-zone
-  art, because iOS rounds the corners), `favicon-32.png`.
-- Regenerate with `npm run icons` (`scripts/generate-icons.ts`, which
+  art, because iOS rounds the corners), `favicon-32.png`, `favicon-48.png`.
+- Regenerate with `npm run icons` (it writes the SVGs too, and
   rasterises through the Playwright Chromium already in devDependencies, so
   no image library is needed).
 
@@ -903,16 +926,13 @@ None of this was tested on a real device. It all ran in emulation.
 
 ### Summary
 
-The official VOIDRUSH social sharing preview asset (`Twitter-image.png`) has been integrated as the official Open Graph and X/Twitter Card preview image across social platforms (Twitter/X, Discord, WhatsApp, LinkedIn, Telegram, Facebook, Slack).
+The picture shown when a link to the game is shared (X, Discord, WhatsApp, LinkedIn, Telegram, Facebook, Slack). It is a frame from the real engine, a run flying at a fan, with the logo and "Dodge. Thread the gap. Go faster." beside it.
 
 ### Asset Details & Storage
 
-- **Static Asset Locations:**
-  - `public/og-image.png`: Primary Open Graph asset served at root (`https://getvoidrush.vercel.app/og-image.png`).
-  - `public/twitter-image.png`: Mirror fallback asset ensuring direct crawler requests resolve.
-- **Integrity & Preservation:**
-  - Preserved original 1730×909 high-resolution graphic (SHA256: `d6aa779e0dbb1320a404886fe19b9447126e33344c0731f2c00342e1555d542b`) without stretching, cropping, or re-compression.
-  - Open Graph standard dimensions set to 1200×630 with MIME type `image/png`.
+- `npm run og` (`scripts/generate-og.ts`) flies a seeded run to the shot, renders it at 2x, adds speed streaks and the logo, and writes all three files. The fan is drawn in the opening phase's blue and gold to match the logo; in a run, fans first appear in the next phase's colours. It needs a GPU.
+- `public/og-image.jpg`: the linked asset, 1200x630. A JPEG because chat apps skip heavy previews, and a new address so platforms do not reuse the old picture.
+- `public/og-image.png`, `public/twitter-image.png`: the same picture, for links shared earlier and crawlers that guess the address.
 
 ### Metadata Configuration (`index.html`)
 
@@ -922,26 +942,26 @@ The official VOIDRUSH social sharing preview asset (`Twitter-image.png`) has bee
   - `og:site_name`: `VOIDRUSH`
   - `og:url`: `https://getvoidrush.vercel.app/`
   - `og:title`: `VOIDRUSH — Endless Flight`
-  - `og:description`: `VOIDRUSH - a first-person endless flight through a voxel tunnel. Dodge, thread the gap, go faster.`
-  - `og:image`: `https://getvoidrush.vercel.app/og-image.png`
-  - `og:image:secure_url`: `https://getvoidrush.vercel.app/og-image.png`
-  - `og:image:type`: `image/png`
+  - `og:description`: `VOIDRUSH - a first-person endless flight through a neon-lit steel tunnel. Dodge, thread the gap, go faster.`
+  - `og:image`: `https://getvoidrush.vercel.app/og-image.jpg`
+  - `og:image:secure_url`: `https://getvoidrush.vercel.app/og-image.jpg`
+  - `og:image:type`: `image/jpeg`
   - `og:image:width`: `1200`
   - `og:image:height`: `630`
-  - `og:image:alt`: `VOIDRUSH — Endless Flight: first-person endless voxel tunnel runner`
+  - `og:image:alt`: `The VOIDRUSH logo beside a spinning yellow and black fan blocking a dark blue tunnel`
 - **X / Twitter Card Metadata:**
   - `twitter:card`: `summary_large_image`
   - `twitter:url`: `https://getvoidrush.vercel.app/`
   - `twitter:title`: `VOIDRUSH — Endless Flight`
-  - `twitter:description`: `VOIDRUSH - a first-person endless flight through a voxel tunnel. Dodge, thread the gap, go faster.`
-  - `twitter:image`: `https://getvoidrush.vercel.app/og-image.png`
-  - `twitter:image:alt`: `VOIDRUSH — Endless Flight: first-person endless voxel tunnel runner`
-  - `twitter:image:type`: `image/png`
+  - `twitter:description`: `VOIDRUSH - a first-person endless flight through a neon-lit steel tunnel. Dodge, thread the gap, go faster.`
+  - `twitter:image`: `https://getvoidrush.vercel.app/og-image.jpg`
+  - `twitter:image:alt`: `The VOIDRUSH logo beside a spinning yellow and black fan blocking a dark blue tunnel`
+  - `twitter:image:type`: `image/jpeg`
   - `twitter:image:width`: `1200`
   - `twitter:image:height`: `630`
 
 ### Edge Caching & Service Worker Optimization
 
-- **PWA Service Worker (`vite.config.ts`):** Excluded `**/og-image.png`, `**/twitter-image.png`, and `**/Twitter-image.png` from Workbox precache using `globIgnores`. Prevents unnecessary 2.2 MB cache bloat on client devices while keeping PWA precache footprint compact (~817 KiB).
-- **Vercel Edge Headers (`vercel.json`):** Configured `Cache-Control: public, max-age=86400, stale-while-revalidate=604800` for `/(og-image|twitter-image).png` for fast CDN delivery and revalidation.
+- **PWA Service Worker (`vite.config.ts`):** Excluded `**/og-image.png`, `**/twitter-image.png`, and `**/Twitter-image.png` from Workbox precache using `globIgnores`. Prevents unnecessary cache bloat on client devices while keeping PWA precache footprint compact (~817 KiB).
+- **Vercel Edge Headers (`vercel.json`):** Configured `Cache-Control: public, max-age=86400, stale-while-revalidate=604800` for `/(og-image|twitter-image).(png|jpg)` for fast CDN delivery and revalidation.
 

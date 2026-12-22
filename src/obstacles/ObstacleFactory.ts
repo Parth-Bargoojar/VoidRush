@@ -7,19 +7,15 @@
 
 import type { ObstacleType } from '../types';
 import { Bullseye } from './Bullseye';
-import { Cage } from './Cage';
 import { CombinationObstacle } from './CombinationObstacle';
-import { Cross } from './Cross';
 import { Fan } from './Fan';
 import { FeintGate } from './FeintGate';
 import { Iris } from './Iris';
 import { MovingGate } from './MovingGate';
 import type { BaseObstacle, ObstacleSource } from './Obstacle';
 import { ObstaclePool } from './ObstaclePool';
-import { OrbitGate } from './OrbitGate';
 import { Pendulum } from './Pendulum';
 import { Ring } from './Ring';
-import { RotatingCross } from './RotatingCross';
 import { RotatingRing } from './RotatingRing';
 import { SerpentTube } from './SerpentTube';
 import { SplitGate } from './SplitGate';
@@ -31,15 +27,11 @@ export class ObstacleFactory implements ObstacleSource {
   constructor() {
     this.pool = new ObstaclePool({
       STATIC_GATE: () => new StaticGate(),
-      CROSS: () => new Cross(),
       RING: () => new Ring(),
       BULLSEYE: () => new Bullseye(),
       MOVING_GATE: () => new MovingGate(),
       ROTATING_RING: () => new RotatingRing(),
-      ROTATING_CROSS: () => new RotatingCross(),
       FAN: () => new Fan(),
-      CAGE: () => new Cage(),
-      ORBIT_GATE: () => new OrbitGate(),
       FEINT_GATE: () => new FeintGate(),
       SPLIT_GATE: () => new SplitGate(),
       IRIS: () => new Iris(),
@@ -67,15 +59,11 @@ export class ObstacleFactory implements ObstacleSource {
 /** Every archetype the generator may choose from. */
 export const ALL_OBSTACLE_TYPES: ReadonlyArray<ObstacleType> = Object.freeze([
   'STATIC_GATE',
-  'CROSS',
   'RING',
   'BULLSEYE',
   'MOVING_GATE',
   'ROTATING_RING',
-  'ROTATING_CROSS',
   'FAN',
-  'CAGE',
-  'ORBIT_GATE',
   'FEINT_GATE',
   'SPLIT_GATE',
   'IRIS',

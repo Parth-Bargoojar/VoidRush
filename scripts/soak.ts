@@ -20,7 +20,7 @@
  */
 
 import { DIFFICULTY } from '../src/config/DifficultyConfig';
-import { OBSTACLE, TIMING, WORLD } from '../src/config/GameConfig';
+import { COLLISION, OBSTACLE, TIMING, WORLD } from '../src/config/GameConfig';
 import { Game } from '../src/game/Game';
 import { DifficultyManager } from '../src/game/DifficultyManager';
 import type { InputState } from '../src/types';
@@ -134,7 +134,7 @@ function runSeed(seed: number, profile: BotProfile, restartOnCrash: boolean): Se
         // The 15-35% target applies at mid difficulty.
         if (tier === 'BUILD' || tier === 'INTENSE') {
           midClears += 1;
-          if (event.minSurfaceDistance >= 0 && event.minSurfaceDistance <= 1.5) midNearMisses += 1;
+          if (event.minSurfaceDistance >= 0 && event.minSurfaceDistance <= COLLISION.NEAR_MISS_CLOSE) midNearMisses += 1;
         }
       }
     }

@@ -1,9 +1,9 @@
 /**
  * VOIDRUSH — synthesised voices.
  *
- * Every sound in the game is built here from oscillators and shaped noise,
- * including each note of the procedural soundtrack. No audio file is needed,
- * which is what lets the built game run offline from static files.
+ * Every sound effect in the game is built here from oscillators and shaped
+ * noise; the soundtrack's instruments are in Instruments.ts. No audio file is
+ * needed, which is what lets the built game run offline from static files.
  *
  * A voice owns its nodes, schedules its own envelope, and disconnects itself
  * when it finishes, so the node graph cannot grow across a long session.
@@ -17,19 +17,14 @@ export class Voice {
   private readonly nodes: AudioNode[] = [];
   private stopped = false;
 
-  /**
-   * `when` schedules the voice on the audio clock; it defaults to now. The
-   * soundtrack sequencer uses it to place notes ahead of time, sample-exact.
-   */
   constructor(
     context: BaseAudioContext,
     spec: SoundSpec,
     destination: AudioNode,
     volume: number,
-    when?: number,
   ) {
     this.context = context;
-    const now = Math.max(when ?? context.currentTime, context.currentTime);
+    const now = context.currentTime;
     const end = now + spec.duration;
 
     const gain = context.createGain();

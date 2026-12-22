@@ -23,7 +23,7 @@ import { GENERATION, OBSTACLE } from '../config/GameConfig';
 import { lerp } from '../utils/MathUtils';
 import type { ObstacleSpawnConfig, ObstacleType, Opening, RngLike } from '../types';
 import { CompoundObstacle } from './CompoundObstacle';
-import { FRAME_OUTER, addBox, addSlabWithRectHole } from './shapes';
+import { FRAME_OUTER, addBeam, addBox, addRing, addSlabWithRectHole } from './shapes';
 
 const FRAME = 0;
 const SWING = 1;
@@ -74,7 +74,8 @@ function maxHalfAlong(tv: number): number {
 
 /**
  * Smallest swing angle at which neither arm nor bob reaches past -c + margin
- * toward the free half. The bob is a box of half `b` at distance `L`: its
+ * toward the free half. The bob, a disc of radius `b` at distance `L`, is
+ * bounded by its box: its
  * extent toward the free side is (L - b) sin a - b cos a.
  */
 function minimumSwing(arm: number): number {
@@ -188,7 +189,6 @@ export class Pendulum extends CompoundObstacle {
       FRAME_OUTER,
       depthHalf,
       'primary',
-      'accent',
     );
     const hub = PENDULUM.HUB_HALF;
     addBox(
@@ -224,13 +224,15 @@ export class Pendulum extends CompoundObstacle {
     swing.swingPhase = delta - rate * config.tCross;
 
     const swingDepth = depthHalf * PENDULUM.DEPTH_FACTOR;
-    const armLength = arm - PENDULUM.BOB_HALF;
-    const cells = Math.max(1, Math.ceil(armLength / (PENDULUM.ARM_HALF * 2)));
-    const step = armLength / cells;
-    for (let i = 0; i < cells; i += 1) {
-      addBox(swing.parts, 0, -step * (i + 0.5), 0, PENDULUM.ARM_HALF, step / 2, swingDepth, true, 'secondary');
-    }
-    addBox(swing.parts, 0, -arm, 0, PENDULUM.BOB_HALF, PENDULUM.BOB_HALF, swingDepth, true, 'accent');
+    const bob = PENDULUM.BOB_HALF;
+    // One straight arm hanging along local -y, with a glowing spine, and a
+    // round bob that fits inside the box the swing was solved for.
+    const hang = -Math.PI / 2;
+    addBeam(swing.parts, 0, 0, hang, 0, arm - bob * 0.8, PENDULUM.ARM_HALF, swingDepth, true, 'primary');
+    addBeam(swing.parts, 0, 0, hang, 0.8, arm - bob - 0.5, 0.14, swingDepth * 1.05, true, 'accent');
+    addRing(swing.parts, 0, -arm, 0, 0, bob * 0.5, swingDepth * 1.12, true, 'secondary');
+    addRing(swing.parts, 0, -arm, 0, bob * 0.5, bob * 0.72, swingDepth * 1.16, true, 'accent');
+    addRing(swing.parts, 0, -arm, 0, bob * 0.72, bob, swingDepth * 1.08, true, 'hazard');
 
     const mirrorU = pivotU - freeSign * (CLEARANCE + half);
     this.fitted = true;

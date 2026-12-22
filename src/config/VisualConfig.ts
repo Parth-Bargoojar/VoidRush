@@ -24,6 +24,12 @@ export interface PaletteSpec {
   readonly obstacleSecondary: number;
   /** Emissive highlight / gap boundary. */
   readonly emissive: number;
+  /** Paint on the tunnel's hull: a muted steel, so the lights carry the hue. */
+  readonly wall: number;
+  /** Light given off by the tunnel's rings. Pale, so obstacles keep their colour. */
+  readonly light: number;
+  /** Colour distance fades into. */
+  readonly haze: number;
 }
 
 /** [CONTEXT 8] Palette A — Blue/Yellow. The default palette. */
@@ -35,6 +41,9 @@ const PALETTE_A: PaletteSpec = Object.freeze({
   obstaclePrimary: 0xf2c230,
   obstacleSecondary: 0xc87816,
   emissive: 0xffe66d,
+  wall: 0x7d93ad,
+  light: 0xc4e2ff,
+  haze: 0x0b2038,
 });
 
 /** [CONTEXT 8] Palette B — Cyan/Red. */
@@ -46,6 +55,9 @@ const PALETTE_B: PaletteSpec = Object.freeze({
   obstaclePrimary: 0xff5260,
   obstacleSecondary: 0xe63946,
   emissive: 0xe8e8e8,
+  wall: 0x6b9199,
+  light: 0xdcf8ff,
+  haze: 0x062b33,
 });
 
 /**
@@ -61,6 +73,9 @@ const PALETTE_C: PaletteSpec = Object.freeze({
   obstaclePrimary: 0xd629c9,
   obstacleSecondary: 0x3155e7,
   emissive: 0xff58e7,
+  wall: 0x7d72a3,
+  light: 0xdccaff,
+  haze: 0x190b33,
 });
 
 /**
@@ -76,6 +91,9 @@ const PALETTE_D: PaletteSpec = Object.freeze({
   obstaclePrimary: 0xf02d3a,
   obstacleSecondary: 0xc9182b,
   emissive: 0xff6b7a,
+  wall: 0x6e6266,
+  light: 0xffc2b0,
+  haze: 0x24060a,
 });
 
 export const PALETTES: ReadonlyArray<PaletteSpec> = Object.freeze([
@@ -104,51 +122,37 @@ export const VISUAL = frozen({
   MIN_OBSTACLE_CONTRAST: 4.5,
   /** Headroom applied when darkening, so the assertion is not borderline. */
   TARGET_OBSTACLE_CONTRAST: 5,
-  /**
-   * Multiplier applied to the depth tone to get the tunnel base.
-   * Dark enough to read as "dark environment", bright enough that the voxel
-   * walls are actually visible once lit.
-   */
+  /** Multiplier applied to the depth tone to get the tunnel base. */
   TUNNEL_BASE_DARKEN: 0.9,
-  /**
-   * The background and fog sit well below the tunnel. They were originally much
-   * closer, which made the wall blocks nearly invisible: they were the same
-   * tone as the void behind them, so only the bright accent blocks read.
-   */
+  /** The page background behind the canvas sits well below the tunnel. */
   BACKGROUND_DARKEN: 0.3,
-  /** Fraction of tunnel blocks that use the bright accent tone. */
-  ACCENT_BLOCK_FRACTION: 0.09,
-
-  BLOOM_STRENGTH: 0.7,
-  BLOOM_RADIUS: 0.5,
-  /**
-   * High enough that obstacle edges glow but do not blob. The edge texture's
-   * rim samples at full instance colour and so crosses this; the face interior
-   * sits at OBSTACLE_FACE_INTERIOR of it, which for the darker obstacle tones
-   * falls back under the threshold, so the glow concentrates on the outline.
-   */
-  BLOOM_THRESHOLD: 0.72,
 
   /*
-   * Obstacle face treatment (see Materials.ts). Obstacles are unlit, so these
-   * factors are the only shading they get. All are linear multipliers on the
-   * instance colour.
+   * Lighting. Surfaces are lit in linear light with no upper limit, then the
+   * whole frame is exposed and tone mapped once, like a camera would.
    */
-  /**
-   * Brightness of a face's interior relative to its glowing rim. Bounded below
-   * by readability: the dimmest resolved obstacle tone needs about 0.85 of its
-   * value to keep MIN_OBSTACLE_CONTRAST against the tunnel base, which tests
-   * assert for the camera-facing face.
-   */
-  OBSTACLE_FACE_INTERIOR: 0.86,
-  /** Side faces (normal across the view direction) relative to the front face. */
-  OBSTACLE_SIDE_SHADE: 0.72,
-  /** Added on faces pointing up in view space and removed on those pointing down. */
-  OBSTACLE_TOP_LIFT: 0.08,
+  EXPOSURE: 1.15,
+  /** Brightness of the light sources themselves; above 1 they bloom. */
+  RING_GLOW: 5,
+  STRIP_GLOW: 3.4,
+  EDGE_GLOW: 4,
+  STREAK_GLOW: 0.5,
+  /** Light an obstacle gives off in its own colour, so none is ever lost in shadow. */
+  OBSTACLE_SELF_LIGHT: 0.16,
+  /** Distance scale of the haze, in world units. */
+  HAZE_DISTANCE: 230,
+
+  BONUS_COLOR: 0x5dffb0,
+
+  BLOOM_STRENGTH: 0.55,
+  /** Linear brightness above which light spills into the bloom. */
+  BLOOM_THRESHOLD: 1.1,
+  /** Radial blur at the edge of the frame at full visual intensity. */
+  SPEED_BLUR: 0.05,
 
   VIGNETTE_STRENGTH: 0.32,
-  GRADE_SATURATION: 1.12,
-  GRADE_CONTRAST: 1.06,
+  GRADE_SATURATION: 1.1,
+  GRADE_CONTRAST: 1.04,
 
   /**
    * [PRD 26] Chromatic aberration is optional and edge-only. It begins once
@@ -202,25 +206,6 @@ export const VISUAL = frozen({
   /** Menu background runs the tunnel at reduced intensity. [Design 10] 20-30%. */
   MENU_SPEED_FACTOR: 0.25,
 
-  /**
-   * Ambient / key light intensities.
-   *
-   * Obstacles are unlit, so lighting only shapes the tunnel. The total is kept
-   * near 1.0 on a typical wall so the rendered tunnel does not come out
-   * brighter than the base colour the contrast check is computed against.
-   */
-  AMBIENT_INTENSITY: 0.85,
-  HEMISPHERE_INTENSITY: 0.3,
-  KEY_INTENSITY: 0.5,
-  /**
-   * Point lights use decay 0. Three.js defaults to physically correct decay,
-   * where intensity falls with the square of distance — at tunnel scale that
-   * left these contributing essentially nothing and the walls rendered black.
-   */
-  POINT_INTENSITY: 0.45,
-  POINT_DECAY: 0,
-  POINT_DISTANCE: 260,
-
   /** HUD de-emphasis at high difficulty. */
   HUD_MIN_OPACITY: 0.55,
 });
@@ -233,6 +218,11 @@ export const VISUAL = frozen({
 export const QUALITY_BLOOM = Object.freeze({
   /** Bloom strength multiplier per quality level. */
   strength: Object.freeze({ low: 0.7, medium: 1, high: 1, ultra: 1.1 }),
-  /** Bloom render-target resolution, as a fraction of the canvas. */
-  resolution: Object.freeze({ low: 0.5, medium: 0.75, high: 1, ultra: 1 }),
+  /** Size of the first bloom level, as a fraction of the canvas. */
+  resolution: Object.freeze({ low: 0.25, medium: 0.5, high: 0.5, ultra: 0.5 }),
+  /** Number of blur levels. Each is half the size of the one before. */
+  levels: Object.freeze({ low: 4, medium: 5, high: 6, ultra: 6 }),
 });
+
+/** Multisample anti-aliasing per quality level. */
+export const QUALITY_SAMPLES = Object.freeze({ low: 0, medium: 2, high: 4, ultra: 4 });

@@ -55,7 +55,7 @@
       ]
     },
     {
-      "source": "/(og-image|twitter-image).png",
+      "source": "/(og-image|twitter-image).(png|jpg)",
       "headers": [
         {
           "key": "Cache-Control",

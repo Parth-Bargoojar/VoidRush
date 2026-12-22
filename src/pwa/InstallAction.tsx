@@ -25,7 +25,7 @@ export function InstallAction({ onHover, onClick }: InstallActionProps): JSX.Ele
     <>
       <button
         type="button"
-        className="button button--ghost pwa-install"
+        className="menu-link pwa-install"
         onMouseEnter={onHover}
         onClick={() => {
           onClick();
@@ -33,8 +33,8 @@ export function InstallAction({ onHover, onClick }: InstallActionProps): JSX.Ele
           else setGuide(true);
         }}
       >
-        <Download size={16} strokeWidth={2} aria-hidden="true" />
         Install VOIDRUSH
+        <Download size={20} strokeWidth={2} aria-hidden="true" />
       </button>
 
       {guide && (

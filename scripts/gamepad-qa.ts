@@ -188,8 +188,8 @@ async function main(): Promise<void> {
       'controller focus ring is enabled',
     );
     await shoot(page, '01-menu-focus-settings');
-    await tap(page, RIGHT);
-    check((await focusedText(page)) === 'Credits', 'D-pad right moves focus to Credits');
+    await tap(page, DOWN);
+    check((await focusedText(page)) === 'Credits', 'D-pad down moves on to Credits');
     await tap(page, A);
     check(await waitState(page, 'CREDITS'), 'A opens Credits');
     await tap(page, B);

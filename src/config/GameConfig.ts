@@ -61,10 +61,8 @@ export const WORLD = frozen({
   MAX_ACTIVE_OBSTACLES: 14,
   /** Collision-safety floor: no solid part may be thinner than this along Z. */
   MIN_PART_DEPTH: 4,
-  /** Voxel block edge length for tunnel walls. [PRD] 1-3 world units. */
-  BLOCK_SIZE: 3,
-  /** Maximum inward protrusion of a wall block. */
-  BLOCK_PROTRUSION: 1.2,
+  /** Furthest any fixture on a smooth tunnel wall stands inward of the hull. */
+  WALL_PROTRUSION: 1.2,
   /** Generate this many obstacles beyond the spawn point. */
   GENERATION_LOOKAHEAD: 2,
 });
@@ -142,9 +140,11 @@ export const COLLISION = frozen({
   SWEEP_SAMPLES: 3,
   /**
    * [PRD] Near-miss tiers by minimum surface-to-surface distance.
-   * Tuned in QA so the observed rate sits inside the 15-35% band.
+   * Tuned so the observed rate sits inside the 15-35% band: about 30% across
+   * 60 seeds. Openings are exactly as large as they look, with no slack hidden
+   * in blocky edges, so this is a little tighter than it once was.
    */
-  NEAR_MISS_CLOSE: 1.5,
+  NEAR_MISS_CLOSE: 1.3,
   NEAR_MISS_NEAR: 0.9,
   NEAR_MISS_EXTREME: 0.45,
 });
@@ -167,27 +167,23 @@ export const IMPACT = frozen({
 export const OBSTACLE = frozen({
   /** Half-depth along Z of a standard obstacle body (full depth 4.0). */
   DEPTH_HALF: 2,
-  /** Cage bodies are deep, so the player must hold a line through them. */
-  CAGE_DEPTH_HALF: 4,
-  /** The cage tube circumscribes its declared circular opening by this factor. */
-  CAGE_INTERIOR_FACTOR: 1.2,
-  CAGE_RAIL_HALF: 0.45,
-  CAGE_RAIL_OVERHANG: 1.08,
-  /** Voxel cell size used to tile discs, annuli and slabs into boxes. */
-  CELL: 2,
-  /** Solid hub radius at the centre of cross/fan obstacles. */
-  HUB_RADIUS: 1.2,
-  /** Arm/blade half-thickness for cross and fan obstacles. */
+  /** Solid hub radius at the centre of a fan. */
+  HUB_RADIUS: 1.3,
+  /** Blade half-thickness of a fan. */
   ARM_HALF_THICKNESS: 0.9,
   /** Radius of the solid core a bullseye's passable band must clear. */
   BULLSEYE_CORE: 1.6,
+  /** Half-thickness of the struts holding a bullseye's core. */
+  BULLSEYE_STRUT_HALF: 0.4,
   FAN_BLADES_MIN: 3,
   FAN_BLADES_MAX: 6,
-  /** Fans turn faster than crosses at the same difficulty. */
+  /** Fans turn faster than rotating rings at the same difficulty. */
   FAN_SPIN_FACTOR: 1.35,
   /** Longitudinal separation between combination sub-layers. */
   COMBINATION_GAP_MIN: 12,
   COMBINATION_GAP_MAX: 24,
+  /** Half-depth allowed for the first and last layers of a combination. */
+  COMBINATION_END_HALF: 4,
   COMBINATION_LAYERS_MIN: 2,
   COMBINATION_LAYERS_MAX: 3,
   /** Keeps sub-layer ids distinct from top-level obstacle ids. */
@@ -220,14 +216,14 @@ export const GENERATION = frozen({
 export const RENDER = frozen({
   PIXEL_RATIO_CAP: 2,
   PIXEL_RATIO_LOW: 1,
-  PIXEL_RATIO_MEDIUM: 1.5,
-  PIXEL_RATIO_HIGH: 2,
+  PIXEL_RATIO_MEDIUM: 1.25,
+  PIXEL_RATIO_HIGH: 1.5,
   PIXEL_RATIO_ULTRA: 2,
   /** Distance fade. Obstacles reach full opacity by -340. */
   FOG_NEAR: 340,
   FOG_FAR: 415,
-  /** Instance capacity for a single obstacle body. */
-  OBSTACLE_INSTANCE_CAPACITY: 384,
+  /** Instance capacity for each shape of a single obstacle body. */
+  OBSTACLE_INSTANCE_CAPACITY: 96,
   /** Auto-downgrade quality if the frame time exceeds this for a sustained run. */
   FRAME_TIME_BUDGET_MS: 22,
   FRAME_TIME_SAMPLES: 120,

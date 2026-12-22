@@ -12,12 +12,14 @@
  *
  * [PRD 29] Music: if the build shipped `public/soundtrack.mp3`, that track
  * fades in on the first user gesture. Otherwise, or if the file fails to load
- * or play, the procedural synthwave sequencer plays instead. Both follow the
- * run's speed and duck while paused.
+ * or play, the synthesised themes play instead: a new one for every run, each
+ * a calmer version of itself behind menus and results. Both follow the run's
+ * speed and duck while paused.
  */
 
-import { AUDIO, MUSIC, type SoundId } from '../config/AudioConfig';
+import { AUDIO, type SoundId } from '../config/AudioConfig';
 import { SPEED } from '../config/GameConfig';
+import { MUSIC, MUSIC_THEMES, pitchToHz } from '../config/MusicThemes';
 import { clamp } from '../utils/MathUtils';
 import { MusicSequencer } from './MusicSequencer';
 import { MAX_VOICES, Voice, specFor } from './SoundBank';
@@ -55,6 +57,13 @@ export class AudioEngine {
   private droneFilter: BiquadFilterNode | null = null;
   private droneSources: OscillatorNode[] = [];
   private sequencer: MusicSequencer | null = null;
+  /** Themes on their way out. */
+  private readonly fading = new Set<MusicSequencer>();
+  /** The first theme differs from visit to visit; after that they take turns. */
+  private themeIndex = Math.floor(Math.random() * MUSIC_THEMES.length);
+  /** True once a run has played the current theme, so the next run moves on. */
+  private themeHeard = false;
+  private calm = true;
   private track: HTMLAudioElement | null = null;
   private trackNodes: AudioNode[] = [];
   private musicStarted = false;
@@ -76,12 +85,24 @@ export class AudioEngine {
   /** Total nodes the engine is holding open. Asserted not to grow. */
   get nodeCount(): number {
     const fixed = this.context === null ? 0 : 4 + this.droneSources.length;
-    const music = (this.sequencer?.liveVoiceCount ?? 0) + this.trackNodes.length;
+    let music = this.trackNodes.length;
+    for (const sequencer of [this.sequencer, ...this.fading]) {
+      if (sequencer) music += sequencer.liveVoiceCount + sequencer.fixedNodeCount;
+    }
     return fixed + this.live.size + music;
   }
 
   get isMusicPlaying(): boolean {
     return this.sequencer?.isPlaying === true || this.track !== null;
+  }
+
+  /** The theme playing now, and its current tempo, for diagnostics. */
+  get themeId(): string {
+    return this.sequencer?.theme.id ?? 'none';
+  }
+
+  get musicBpm(): number {
+    return this.sequencer?.bpm ?? 0;
   }
 
   /**
@@ -195,10 +216,50 @@ export class AudioEngine {
     this.startSequencer();
   }
 
+  /**
+   * A run is starting: plays the next theme from its first beat, with the full
+   * band. Like `startMusic`, a no-op until audio has been unlocked.
+   */
+  startRunMusic(): void {
+    if (!this.context || !this.musicGain) return;
+    this.calm = false;
+    if (!this.musicStarted) {
+      this.startMusic();
+      this.themeHeard = true;
+      return;
+    }
+    if (this.track) return;
+    if (this.themeHeard) this.themeIndex = (this.themeIndex + 1) % MUSIC_THEMES.length;
+    this.themeHeard = true;
+    this.startSequencer();
+  }
+
+  /** The run is over, or the menu is up: the band drops to its quiet half. */
+  setCalm(calm: boolean): void {
+    this.calm = calm;
+    this.sequencer?.setCalm(calm);
+  }
+
+  /** Starts the current theme, fading out whatever was playing. */
   private startSequencer(): void {
-    if (!this.context || !this.musicGain || this.sequencer?.isPlaying) return;
-    this.sequencer = new MusicSequencer(this.context, this.musicGain);
-    this.sequencer.start();
+    if (!this.context || !this.musicGain) return;
+    const previous = this.sequencer;
+    this.sequencer = null;
+    if (previous) {
+      this.fading.add(previous);
+      previous.fadeOut(MUSIC.THEME_FADE_SECONDS, () => this.fading.delete(previous));
+    }
+    try {
+      const theme = MUSIC_THEMES[this.themeIndex]!;
+      this.sequencer = new MusicSequencer(this.context, this.musicGain, theme, this.calm);
+      this.sequencer.start();
+      const root = pitchToHz(theme.chords[0]![0]);
+      for (const source of this.droneSources) source.frequency.value = root;
+    } catch {
+      // Without music the game still plays.
+      this.sequencer?.stop();
+      this.sequencer = null;
+    }
   }
 
   /** Streams the external track through the music bus, fading it in. */
@@ -253,10 +314,13 @@ export class AudioEngine {
     this.trackNodes = [];
   }
 
-  /** Music follows the run: the drone opens up and the soundtrack speeds up. */
-  setSpeed(speed: number): void {
+  /**
+   * Music follows the run: the faster the ship, the faster the beat and the
+   * bigger the band. `overdrive` carries on where speed tops out.
+   */
+  setSpeed(speed: number, overdrive = 0): void {
     const fraction = clamp((speed - SPEED.START) / (SPEED.MAX - SPEED.START), 0, 1);
-    this.sequencer?.setIntensity(fraction);
+    this.sequencer?.setIntensity(fraction, overdrive);
     if (this.track) this.track.playbackRate = 1 + TRACK_MAX_RATE_GAIN * fraction;
     if (!this.droneFilter) return;
     const target =
@@ -299,6 +363,8 @@ export class AudioEngine {
     this.stopAll();
     this.sequencer?.stop();
     this.sequencer = null;
+    for (const sequencer of this.fading) sequencer.stop();
+    this.fading.clear();
     this.stopTrack();
     this.stopDrone();
     this.sfxGain?.disconnect();

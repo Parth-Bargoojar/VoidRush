@@ -12,7 +12,7 @@ import { COMBINATION_MEMBERS } from '../config/DifficultyConfig';
 import { GENERATION, MOVEMENT, OBSTACLE } from '../config/GameConfig';
 import { clamp } from '../utils/MathUtils';
 import type { CollisionVolume, ObstacleSpawnConfig, ObstacleType, Opening, RngLike } from '../types';
-import { BaseObstacle, type ObstacleSource, type RenderBody } from './Obstacle';
+import { BaseObstacle, createVolume, type ObstacleSource, type RenderBody } from './Obstacle';
 import { OPENING_BOUND } from './shapes';
 
 export interface CombinationLayer {
@@ -44,7 +44,7 @@ export class CombinationObstacle extends BaseObstacle {
       gaps.push(rng.range(OBSTACLE.COMBINATION_GAP_MIN, OBSTACLE.COMBINATION_GAP_MAX));
     }
     const span = gaps.reduce((a, b) => a + b, 0);
-    this.setDepthHalf(span / 2 + OBSTACLE.CAGE_DEPTH_HALF);
+    this.setDepthHalf(span / 2 + OBSTACLE.COMBINATION_END_HALF);
 
     let offset = span / 2;
     let targetX = config.targetX;
@@ -113,9 +113,11 @@ export class CombinationObstacle extends BaseObstacle {
         const src = this.scratch[i]!;
         let slot = out[written];
         if (slot === undefined) {
-          slot = { cx: 0, cy: 0, cz: 0, hx: 0, hy: 0, hz: 0, rot: 0 };
+          slot = createVolume();
           out[written] = slot;
         }
+        slot.ring = src.ring;
+        slot.inner = src.inner;
         slot.cx = src.cx;
         slot.cy = src.cy;
         slot.cz = src.cz;

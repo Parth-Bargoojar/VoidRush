@@ -1,6 +1,6 @@
 /**
- * O3 — Ring. A voxelised wall with a circular passage through it, rendered as
- * concentric rims so it reads as a ring rather than a punched plate.
+ * O3 — Ring. An armoured bulkhead with a true round port through it, anywhere
+ * in the cross-section.
  *
  * The wall spans the whole cross-section: a ring that stopped short of the
  * tunnel walls could simply be flown around, which would make the reachability
@@ -10,13 +10,7 @@
 import { OBSTACLE } from '../config/GameConfig';
 import type { ObstacleSpawnConfig, ObstacleType, RngLike } from '../types';
 import { BaseObstacle } from './Obstacle';
-import {
-  COVER_SQUARE,
-  FRAME_OUTER,
-  addGridWithCircularHole,
-  addSquareFrame,
-  openingLimitInBox,
-} from './shapes';
+import { FRAME_OUTER, addPlateWithRoundHole, openingLimitInBox } from './shapes';
 
 export class Ring extends BaseObstacle {
   readonly type: ObstacleType = 'RING';
@@ -25,19 +19,16 @@ export class Ring extends BaseObstacle {
     const radius = Math.min(config.openingHalf, openingLimitInBox(config.targetX, config.targetY));
     this.setDepthHalf(OBSTACLE.DEPTH_HALF);
 
-    addGridWithCircularHole(
+    addPlateWithRoundHole(
       this.parts,
-      COVER_SQUARE,
-      OBSTACLE.CELL,
       config.targetX,
       config.targetY,
       radius,
+      FRAME_OUTER,
       OBSTACLE.DEPTH_HALF,
+      false,
       'primary',
-      'accent',
     );
-    // The voxel grid covers the reachable box; the frame carries it to the wall.
-    addSquareFrame(this.parts, COVER_SQUARE, FRAME_OUTER, OBSTACLE.DEPTH_HALF, 'primary');
 
     this.openings.push({
       cx: config.targetX,

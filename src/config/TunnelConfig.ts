@@ -1,19 +1,20 @@
 /**
  * VOIDRUSH — procedural tunnel variation.
  *
- * The tunnel is a round tube of voxel blocks that breathes: its wall swells
- * outward and settles back in a slow wave that runs down the tube.
+ * The tunnel is a round, riveted hull that breathes: its wall swells outward
+ * and settles back in a slow wave that runs down the tube. Structural ribs,
+ * glowing light rings, light rails and pipes stand proud of the hull, with
+ * scattered machinery between them.
  *
  * [PRD 6] It varies in radius, surface (smooth or irregular), rotation of its
- * wall markings about the forward axis, voxel layout, wall pattern and light
- * position. [PRD 16 / 17] The radius follows difficulty: a roomy tube in
- * INTRO tightening as the run intensifies, with shape variation introduced in
- * the INTENSE phase.
+ * rails about the forward axis, wall pattern and machinery layout.
+ * [PRD 16 / 17] The radius follows difficulty: a roomy tube in INTRO tightening
+ * as the run intensifies, with shape variation introduced in INTENSE.
  *
  * The tunnel is decorative and never collidable, and the player's clamp box
  * does not change with it. The box is square, so the tube's inner face is kept
- * beyond the box's corners: no wall block, at any radius, roll, roughness or
- * breath, can intrude into the area the player can reach. Breathing only ever
+ * beyond the box's corners: nothing on the wall, at any radius, roll, roughness
+ * or breath, can intrude into the area the player can reach. Breathing only ever
  * moves the wall outward from its rest position. That is what keeps the
  * reachability proof independent of the tunnel.
  */
@@ -34,11 +35,11 @@ const SAFE_RADIUS = SAFE_HALF * Math.SQRT2;
 
 const ROLL_MAX = (14 * Math.PI) / 180;
 
-/** Extra inward protrusion an irregular surface may add to a block. */
+/** Extra inward protrusion an irregular surface may add. */
 const IRREGULAR_PROTRUSION = 1.2;
 
-/** The narrowest rest radius: a fully protruding smooth-wall block just clears SAFE_RADIUS. */
-const RADIUS_MIN = SAFE_RADIUS + WORLD.BLOCK_PROTRUSION + 0.3;
+/** The narrowest rest radius: a fully protruding smooth-wall fixture just clears SAFE_RADIUS. */
+const RADIUS_MIN = SAFE_RADIUS + WORLD.WALL_PROTRUSION + 0.3;
 const RADIUS_MAX = 18.2;
 
 /** How far the wall swells outward at the top of a breath. */
@@ -50,7 +51,7 @@ const BREATH_AMPLITUDE = 2;
  */
 const RADIUS_CAP = Math.max(
   RADIUS_MAX,
-  SAFE_RADIUS + WORLD.BLOCK_PROTRUSION + IRREGULAR_PROTRUSION,
+  SAFE_RADIUS + WORLD.WALL_PROTRUSION + IRREGULAR_PROTRUSION,
 );
 
 export const TUNNEL = frozen({
@@ -88,65 +89,53 @@ export const TUNNEL = frozen({
   BREATH_PERIOD: 4,
   BREATH_WAVELENGTH: 400,
 
-  /**
-   * Blocks overlap their neighbours round the ring by this fraction even at
-   * the top of a breath, so the swollen wall never opens a seam.
-   */
-  RING_OVERLAP: 0.06,
-
-  /** [PRD 6] Gradual rotation of the wall markings about the forward axis, from INTENSE onward. */
+  /** [PRD 6] Gradual rotation of the wall's rails about the forward axis, from INTENSE onward. */
   ROLL_MAX,
 
   IRREGULAR_PROTRUSION,
-  /** Fraction of irregular blocks pushed to full protrusion as pillars. */
-  IRREGULAR_PILLAR_CHANCE: 0.08,
 
   /*
-   * Wall rhythm. Rings, ribs and guide-rail dashes all count the same run-wide
-   * row number and share a beat of four rows, so the speed markers stay in
-   * step when the wall pattern changes between sections.
+   * Wall rhythm. Everything repeats on the segment length, so ribs, rings and
+   * rail dashes stay in step however sections change.
    */
-  /** Rows between accent rings in the RINGS wall pattern: every other beat. */
-  RING_INTERVAL: 8,
-  /** Rows between structural ribs in the RIBS wall pattern: every beat. */
-  RIB_INTERVAL: 4,
-  /** Rows in one guide-rail period along the four guide rails. */
-  GUIDE_RAIL_PERIOD: 4,
-  /** Lit rows at the start of each guide-rail period; the rest are the gap. */
-  GUIDE_RAIL_DASH: 3,
-  /** Protrusion used between ribs, so the ribs read. */
-  RIB_FLAT_PROTRUSION: 0.25,
+  /** Distance between light rings. At top speed they pass under 3 per second. */
+  LIGHT_PITCH: WORLD.SEGMENT_LENGTH,
+  /** Where along a segment its light ring sits. */
+  LIGHT_PHASE: WORLD.SEGMENT_LENGTH / 2,
+  /** Distance between structural ribs; the light ring takes one rib's place. */
+  RIB_PITCH: WORLD.SEGMENT_LENGTH / 3,
+  /** Shaders work in run distances wrapped to this many units. */
+  WRAP_LENGTH: WORLD.SEGMENT_LENGTH * 64,
 
-  /** [PRD 6] Point lights move within this fraction of the tunnel radius. */
-  LIGHT_OFFSET_FRACTION: 0.55,
-
-  /**
-   * Upper bound on blocks per segment, used to size instance buffers. Tests
-   * assert generation never reaches it across seeds and difficulties.
-   */
-  MAX_BLOCKS_PER_SEGMENT: 1100,
+  /** How far each fixture stands inward of the hull. None passes WALL_PROTRUSION. */
+  RIB_HEIGHT: 0.75,
+  COLLAR_HEIGHT: 1.15,
+  RAIL_HEIGHT: 0.6,
+  PIPE_HEIGHT: 0.75,
+  /** Machinery boxes per segment, on a smooth and on a fully irregular wall. */
+  FITTINGS_SMOOTH: 14,
+  FITTINGS_IRREGULAR: 34,
 
   /**
-   * Spinning obstacles carry a static frame starting here. It lies beyond the
-   * reachable box plus the widest near-miss threshold, so a player hugging the
-   * boundary can never score a near miss off a frame they cannot reach.
+   * Inner radius of the fixed round housing that moving obstacles turn or slide
+   * behind. Any opening the rules allow fits inside it (the farthest, a minimum
+   * opening pushed into a corner of the opening bound, reaches about 11.9), and
+   * straight out along either axis it lies beyond near-miss range of the
+   * reachable box. Only a player hugging a corner of the box can meet it.
    */
-  SPIN_FRAME_INNER: WORLD.PLAYER_CLAMP + WORLD.PLAYER_RADIUS + COLLISION.NEAR_MISS_CLOSE + 0.1,
+  HOUSING_RADIUS: WORLD.PLAYER_CLAMP + WORLD.PLAYER_RADIUS + COLLISION.NEAR_MISS_CLOSE + 0.7,
 });
 
 /**
  * Obstacles extend to the widest wall the tunnel can present — the widest rest
- * radius at the top of a breath — and half a block into it, so that no section
- * ever shows open air around an obstacle that the player cannot use. Where the
- * tunnel is narrower the excess sits hidden behind the wall blocks.
+ * radius at the top of a breath — and well into it, so that no section ever
+ * shows open air around an obstacle that the player cannot use. Where the
+ * tunnel is narrower the excess sits hidden behind the wall.
  */
 export const OBSTACLE_FRAME_OUTER =
-  TUNNEL.RADIUS_CAP + TUNNEL.BREATH_AMPLITUDE + WORLD.BLOCK_SIZE / 2;
+  TUNNEL.RADIUS_CAP + TUNNEL.BREATH_AMPLITUDE + 1.5;
 
-/** Frames sit fractionally proud of the body so overlapping faces never z-fight. */
-export const OBSTACLE_FRAME_DEPTH_FACTOR = 1.04;
-
-/** A smooth tube, or one roughened with protruding blocks and pillars. */
+/** A clean tube, or one crowded with protruding machinery. */
 export type CrossSection = 'SMOOTH' | 'IRREGULAR';
 export type WallPattern = 'SCATTER' | 'RINGS' | 'STRIPES' | 'RIBS';
 
@@ -160,7 +149,7 @@ export const WALL_PATTERNS: ReadonlyArray<WallPattern> = Object.freeze([
 /**
  * [PRD 17] Geometric variation (radius variants, surface, roll) begins with
  * INTENSE, which lists "tunnel variation". Earlier phases keep the roomy smooth
- * tube; voxel layout and wall pattern vary throughout.
+ * tube; machinery layout and wall pattern vary throughout.
  */
 export const TIER_ALLOWS_SHAPE_VARIATION: Readonly<Record<DifficultyTier, boolean>> =
   Object.freeze({
@@ -180,7 +169,7 @@ export const CROSS_SECTION_WEIGHTS: ReadonlyArray<readonly [CrossSection, number
 /**
  * How far the breathing wall stands outward from its rest radius at run time
  * `time` and distance `along` the tube. Always within [0, BREATH_AMPLITUDE].
- * The tunnel shader evaluates the same expression per block; this is the
+ * The tunnel shader evaluates the same expression per vertex; this is the
  * reference the tests hold it to.
  */
 export function breathOffset(time: number, along: number): number {

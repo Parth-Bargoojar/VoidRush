@@ -3,7 +3,7 @@
  * The player enters through the mouth and has to slide with the bore while
  * inside, rather than holding one line as a cage asks.
  *
- * The block is a run of contiguous sections, each a full slab with a square
+ * The block is a run of contiguous sections, each a full plate with a round
  * bore, so like every other body it reaches the widest tunnel wall. The bore
  * holds still for the first sections, drifts at a constant lateral speed, then
  * holds still again for the last.
@@ -14,7 +14,7 @@
  * generator pushes the next obstacle back by that trailing length, so a long
  * tube never eats into the gap after it.
  *
- * The drift always exceeds 2 (bore - radius), so no straight line passes
+ * The drift always exceeds 2 (bore - radius) on one axis, so no straight line passes
  * through both the mouth and the exit: holding still is never an option.
  *
  * Fairness: the reachability validator proves the mouth like any opening, then
@@ -31,8 +31,11 @@ import type { ObstacleSpawnConfig, ObstacleType, RngLike } from '../types';
 import { BaseObstacle } from './Obstacle';
 import {
   FRAME_OUTER,
+  LIP,
   OPENING_BOUND,
-  addSlabWithRectHole,
+  TRIM,
+  addPlateWithRoundHole,
+  addRing,
   offsetPartsZ,
   openingLimitInBox,
 } from './shapes';
@@ -48,9 +51,6 @@ const DIRECTIONS: ReadonlyArray<readonly [number, number]> = Object.freeze([
   [0, -1],
   [Math.SQRT1_2, -Math.SQRT1_2],
 ] as const);
-
-/** Lips sit this fraction proud of their section. */
-const LIP_PROUD = 1.05;
 
 /** A point on the bore's centre line. */
 export interface BorePoint {
@@ -102,10 +102,9 @@ export class SerpentTube extends BaseObstacle {
     );
     this.bore = bore;
 
-    // Drift per section at the planned speed. The bores are axis-aligned
-    // squares, so a straight line fits through mouth and exit while the drift
-    // on both axes is at most 2 (bore - radius): the drift is sized so that one
-    // axis always exceeds that, which for a diagonal takes sqrt 2 times longer.
+    // Drift per section at the planned speed. A straight line fits through
+    // mouth and exit only while the drift is at most 2 (bore - radius): the
+    // drift is sized so that one axis alone always exceeds that.
     const driftSpeed = lerp(SERPENT.DRIFT_SPEED_START, SERPENT.DRIFT_SPEED_END, config.difficulty);
     const step = (driftSpeed * sectionDepth) / speed;
     const needed = 2 * (bore - WORLD.PLAYER_RADIUS) + SERPENT.DRIFT_BEYOND;
@@ -140,8 +139,8 @@ export class SerpentTube extends BaseObstacle {
 
     if (!fits) {
       // A plain wall with no declared way through, which the validator rejects.
-      this.setDepthHalf(sectionHalf * LIP_PROUD);
-      addSlabWithRectHole(this.parts, tx, ty, 0, 0, FRAME_OUTER, sectionHalf, 'primary');
+      this.setDepthHalf(sectionHalf * TRIM.LIP);
+      addRing(this.parts, 0, 0, 0, 0, FRAME_OUTER, sectionHalf, false, 'primary');
       return;
     }
 
@@ -149,7 +148,7 @@ export class SerpentTube extends BaseObstacle {
     this.drift = step * drifting;
     // Symmetric about the origin, as every body is: the space ahead of the
     // mouth is simply empty.
-    this.setDepthHalf((count - 1) * sectionDepth + sectionHalf * LIP_PROUD);
+    this.setDepthHalf((count - 1) * sectionDepth + sectionHalf * TRIM.LIP);
 
     for (let k = 0; k < count; k += 1) {
       const drifted = Math.min(drifting, Math.max(0, k - SERPENT.ENTRY_STRAIGHT + 1));
@@ -160,26 +159,21 @@ export class SerpentTube extends BaseObstacle {
       this.boreX.push(cx);
       this.boreY.push(cy);
 
-      // Lips on the mouth, on every rib and on the last section.
-      const lips = k === 0 || k === count - 1 || k % SERPENT.RIB_EVERY === 0;
       const from = this.parts.length;
-      addSlabWithRectHole(
-        this.parts,
-        cx,
-        cy,
-        bore,
-        bore,
-        FRAME_OUTER,
-        sectionHalf,
-        'primary',
-        'accent',
-        lips,
-      );
+      if (k === 0) {
+        // The mouth is dressed like any round port.
+        addPlateWithRoundHole(this.parts, cx, cy, bore, FRAME_OUTER, sectionHalf, false, 'primary');
+      } else {
+        const lit = k === count - 1 || k % SERPENT.RIB_EVERY === 0;
+        const reach = FRAME_OUTER + Math.hypot(cx, cy);
+        addRing(this.parts, cx, cy, 0, lit ? bore + LIP : bore, reach, sectionHalf, false, k % 2 === 0 ? 'primary' : 'secondary');
+        if (lit) addRing(this.parts, cx, cy, 0, bore, bore + LIP, sectionHalf, false, 'accent');
+      }
       offsetPartsZ(this.parts, from, oz);
     }
 
     this.exitTCross = config.tCross + this.trailingLength / speed;
-    this.openings.push({ cx: tx, cy: ty, hx: bore, hy: bore, shape: 'rect', spins: false });
+    this.openings.push({ cx: tx, cy: ty, hx: bore, hy: bore, shape: 'circle', spins: false });
     // The next obstacle chains from the bore's exit.
     this.plannedX = this.exitX;
     this.plannedY = this.exitY;

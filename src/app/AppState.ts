@@ -120,6 +120,7 @@ export class VoidrushApp {
   private control: ControlInfo;
   private gamepadInfo: GamepadInfo = { connected: false, rumble: false };
   private seedOverride: number | null;
+  private playBlocked = false;
   private runSeed = 1;
   private disposed = false;
   /** Cost of the last audio-graph construction, surfaced to the QA pass. */
@@ -196,7 +197,6 @@ export class VoidrushApp {
       listener.onFatal('The graphics context was lost.');
     };
     this.renderer.onContextRestored = (): void => {
-      this.renderer?.requestRepaint();
       this.loop.start();
     };
 
@@ -205,6 +205,7 @@ export class VoidrushApp {
 
     this.windowResizeHandler = (): void => this.applyViewportSize();
     window.addEventListener('resize', this.windowResizeHandler);
+    window.addEventListener('pointermove', this.handlePointerMove, { passive: true });
     // Mobile toolbars sliding in and out change the visible height; not every
     // browser reports that as a window resize.
     window.visualViewport?.addEventListener('resize', this.windowResizeHandler);
@@ -289,6 +290,7 @@ export class VoidrushApp {
     this.input = null;
     if (this.windowResizeHandler) {
       window.removeEventListener('resize', this.windowResizeHandler);
+      window.removeEventListener('pointermove', this.handlePointerMove);
       window.visualViewport?.removeEventListener('resize', this.windowResizeHandler);
       this.windowResizeHandler = null;
     }
@@ -376,7 +378,7 @@ export class VoidrushApp {
     if (!this.renderer) return;
     try {
       this.renderer.render(this.game, dt, this.machine.state === 'MENU');
-      this.audio.setSpeed(this.game.speed);
+      this.audio.setSpeed(this.game.speed, this.game.state.overdrive);
     } catch (error) {
       this.handleFatalDuringPlay(error);
     }
@@ -472,11 +474,13 @@ export class VoidrushApp {
   }
 
   /** Audio may only start from a user gesture, so every command routes here. */
-  private gesture(): void {
+  private gesture(runStarting = false): void {
     const started = now();
     this.audio.unlock();
-    // [PRD 29] Music begins with the first gesture and runs from then on.
-    this.audio.startMusic();
+    // [PRD 29] Music begins with the first gesture and runs from then on. Every
+    // run brings in the next theme.
+    if (runStarting) this.audio.startRunMusic();
+    else this.audio.startMusic();
     this.lastUnlockMs = now() - started;
   }
 
@@ -484,7 +488,17 @@ export class VoidrushApp {
     this.audio.play(id);
   }
 
+  /**
+   * While blocked no run can start or resume, whatever asks for it: a tap, a
+   * key or a controller. Set while a phone or tablet is held upright.
+   */
+  setPlayBlocked(blocked: boolean): void {
+    this.playBlocked = blocked;
+    if (blocked) this.pause();
+  }
+
   startRun(): void {
+    if (this.playBlocked) return;
     this.runSeed = this.seedOverride ?? ((Date.now() ^ (this.stats.totalRuns * 2654435761)) >>> 0);
     this.bridge.reset();
     this.renderer?.clearObstacles();
@@ -505,11 +519,20 @@ export class VoidrushApp {
   private deferAudioStart(): void {
     setTimeout(() => {
       if (this.disposed) return;
-      this.gesture();
+      this.gesture(true);
       this.audio.setDucked(false);
       this.audio.play('GAME_START');
     }, 0);
   }
+
+  /** The view behind the menu leans gently toward the mouse. */
+  private readonly handlePointerMove = (event: PointerEvent): void => {
+    if (event.pointerType !== 'mouse' || this.game.phase !== 'IDLE') return;
+    this.renderer?.cameraController.setPointer(
+      (event.clientX / window.innerWidth) * 2 - 1,
+      1 - (event.clientY / window.innerHeight) * 2,
+    );
+  };
 
   /** Escape pauses a run, resumes it, or closes Settings and Credits. */
   handleEscape(): void {
@@ -550,7 +573,7 @@ export class VoidrushApp {
 
   resume(): void {
     this.gesture();
-    if (this.machine.state !== 'PAUSED') return;
+    if (this.playBlocked || this.machine.state !== 'PAUSED') return;
     this.audio.setDucked(false);
     this.input?.clear();
     this.transition('RESUME');
@@ -563,6 +586,7 @@ export class VoidrushApp {
     this.bridge.reset();
     this.audio.stopAll();
     this.audio.setDucked(false);
+    this.audio.setCalm(true);
     this.transition('MAIN_MENU');
   }
 
@@ -726,6 +750,7 @@ export class VoidrushApp {
     this.stats = loadStats();
 
     this.audio.play('GAME_OVER');
+    this.audio.setCalm(true);
     this.listener?.onStatsChange(this.stats);
     this.listener?.onRunEnd(this.lastRun);
     if (this.machine.state === 'PLAYING') this.transition('DIE');
@@ -753,6 +778,8 @@ export class VoidrushApp {
       steps: this.loop.stepCount,
       audioSilent: this.audio.isSilent ? 1 : 0,
       audioNodes: this.audio.nodeCount,
+      musicTheme: this.audio.themeId,
+      musicBpm: Math.round(this.audio.musicBpm * 10) / 10,
       audioUnlockMs: Math.round(this.lastUnlockMs * 100) / 100,
       runStartedAt: this.game.runStartedAt,
       renderDistance: Math.round(this.game.renderDistance * 100) / 100,

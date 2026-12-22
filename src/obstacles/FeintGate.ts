@@ -144,12 +144,11 @@ export class FeintGate extends CompoundObstacle {
       slab.parts,
       bestAxis,
       bestAxis === 'x' ? ty : tx,
-      { c: bestAxis === 'x' ? tx : ty, half: realHalf },
-      { c: bestAxis === 'x' ? decoyX : decoyY, half: decoyHalf },
+      { c: bestAxis === 'x' ? tx : ty, half: realHalf, lip: 'accent' },
+      { c: bestAxis === 'x' ? decoyX : decoyY, half: decoyHalf, lip: 'accent' },
       FRAME_OUTER,
       depthHalf,
       'primary',
-      'accent',
     );
 
     // The shutter parks beside the decoy, on the side away from the real hole,
@@ -176,7 +175,7 @@ export class FeintGate extends CompoundObstacle {
       else addBox(shutter.parts, acrossV, uc, 0, shutterHalf, hu, shutterDepth, false, role);
     };
     box(leading, stripEnd, 'accent');
-    box(stripEnd, trailing, 'secondary');
+    box(stripEnd, trailing, 'hazard');
 
     this.plannedHalf = realHalf;
   }

@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { DIFFICULTY } from '../src/config/DifficultyConfig';
-import { WORLD } from '../src/config/GameConfig';
+import { COLLISION, WORLD } from '../src/config/GameConfig';
 import { Game, stepsForSeconds } from '../src/game/Game';
 import { DifficultyManager } from '../src/game/DifficultyManager';
 import { ALL_OBSTACLE_TYPES } from '../src/obstacles/ObstacleFactory';
@@ -40,7 +40,7 @@ function surviveRun(seed: number, seconds: number) {
       if (event.kind !== 'CLEAR') continue;
       if (tier === 'BUILD' || tier === 'INTENSE') {
         midClears += 1;
-        if (event.minSurfaceDistance >= 0 && event.minSurfaceDistance <= 1.5) midNearMisses += 1;
+        if (event.minSurfaceDistance >= 0 && event.minSurfaceDistance <= COLLISION.NEAR_MISS_CLOSE) midNearMisses += 1;
       }
     }
   }
@@ -94,7 +94,7 @@ describe('a single three-minute run', () => {
           const event = game.world.eventAt(e);
           if (event.kind !== 'CLEAR') continue;
           clears += 1;
-          if (event.minSurfaceDistance >= 0 && event.minSurfaceDistance <= 1.5) nearMisses += 1;
+          if (event.minSurfaceDistance >= 0 && event.minSurfaceDistance <= COLLISION.NEAR_MISS_CLOSE) nearMisses += 1;
         }
       }
     }

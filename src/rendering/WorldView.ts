@@ -7,147 +7,146 @@
  *     `parts` array. The rendered geometry and the collision geometry are the
  *     same list, so a solid that is visible but not collidable cannot exist.
  *
- *  2. Instance matrices are baked once, when a body appears, in the body's
- *     local space. Per frame only the body's own transform moves — one position
- *     and one rotation per obstacle rather than one matrix per box.
+ *  2. Instance data is written once, when a body or tunnel segment appears.
+ *     Per frame an obstacle body moves by one position and one rotation, and
+ *     the whole tunnel by a single uniform.
  */
 
-import {
-  Color,
-  Group,
-  InstancedMesh,
-  Matrix4,
-  Object3D,
-  Quaternion,
-  Vector3,
-} from 'three';
+import { Group, Mesh, type InstancedBufferAttribute, type InstancedBufferGeometry, type Object3D } from 'three';
 import { RENDER, WORLD } from '../config/GameConfig';
-import { UNIT_BOX } from './Geometries';
-import { MATERIALS } from './Materials';
-import type { ResolvedPalette } from './Palettes';
+import { WALL_PATTERNS } from '../config/TunnelConfig';
 import type { BaseObstacle, RenderBody } from '../obstacles/Obstacle';
-import type { ObstacleTransform, PartRole } from '../types';
+import type { ObstacleTransform } from '../types';
+import { mulberry32 } from '../utils/Random';
+import { FITTINGS_PER_SEGMENT, wallRadius } from '../world/TunnelGenerator';
 import type { TunnelSegment } from '../world/TunnelSegment';
-import { BLOCKS_PER_SEGMENT } from '../world/TunnelGenerator';
+import { BEVEL_BOX, BEVEL_RING, HULL_SEGMENT, STREAK, instanced } from './Geometries';
+import { MATERIALS, ROLE_INDEX, STREAK_UNIFORMS } from './Materials';
+import { wrapDistance } from './Shading';
 
-const SCRATCH_MATRIX = new Matrix4();
-const SCRATCH_POSITION = new Vector3();
-const SCRATCH_SCALE = new Vector3();
-const IDENTITY_QUATERNION = new Quaternion();
-const SCRATCH_QUATERNION = new Quaternion();
-const FORWARD_AXIS = new Vector3(0, 0, 1);
-const SCRATCH_COLOR = new Color();
 const SCRATCH_TRANSFORM: ObstacleTransform = { tx: 0, ty: 0, theta: 0 };
 const SCRATCH_BODIES: RenderBody[] = [];
 
-function roleColour(role: PartRole, palette: ResolvedPalette): number {
-  switch (role) {
-    case 'primary':
-      return palette.obstaclePrimary;
-    case 'secondary':
-      return palette.obstacleSecondary;
-    default:
-      return palette.obstacleAccent;
-  }
+/** Draw order: obstacles first, so the hull behind them is never shaded. */
+const ORDER = Object.freeze({ OBSTACLE: 0, FITTING: 1, HULL: 2, STREAK: 3 });
+
+function attribute(geometry: InstancedBufferGeometry, name: string): InstancedBufferAttribute {
+  return geometry.getAttribute(name) as InstancedBufferAttribute;
 }
 
 /* ------------------------------------------------------------------ *
  * Tunnel
  * ------------------------------------------------------------------ */
 
-/** One pooled tunnel segment: a lit block mesh plus an unlit accent mesh. */
-class SegmentView {
+/** The hull and its machinery: two draw calls for the whole tunnel. */
+export class TunnelView {
   readonly group = new Group();
-  private readonly base: InstancedMesh;
-  private readonly accent: InstancedMesh;
-  private builtIndex = -1;
+  private readonly hull = new Mesh(
+    instanced(HULL_SEGMENT, WORLD.SEGMENT_COUNT, { iPlace: 4, iShape: 4 }),
+    MATERIALS.hull,
+  );
+  private readonly fittings = new Mesh(
+    instanced(BEVEL_BOX, WORLD.SEGMENT_COUNT * FITTINGS_PER_SEGMENT, { iPlace: 4, iSize: 3 }),
+    MATERIALS.fitting,
+  );
+  private readonly built = new Int32Array(WORLD.SEGMENT_COUNT).fill(-1);
 
   constructor() {
-    this.base = new InstancedMesh(UNIT_BOX, MATERIALS.tunnel, BLOCKS_PER_SEGMENT);
-    this.accent = new InstancedMesh(UNIT_BOX, MATERIALS.tunnelAccent, BLOCKS_PER_SEGMENT);
-    for (const mesh of [this.base, this.accent]) {
+    this.hull.geometry.instanceCount = WORLD.SEGMENT_COUNT;
+    this.fittings.geometry.instanceCount = WORLD.SEGMENT_COUNT * FITTINGS_PER_SEGMENT;
+    this.hull.renderOrder = ORDER.HULL;
+    this.fittings.renderOrder = ORDER.FITTING;
+    for (const mesh of [this.hull, this.fittings]) {
       mesh.frustumCulled = false;
-      mesh.count = 0;
+      mesh.matrixAutoUpdate = false;
       this.group.add(mesh);
     }
   }
 
-  /** Rebuilds instance data. Only runs when a segment is recycled. */
-  private build(segment: TunnelSegment, palette: ResolvedPalette): void {
-    let baseCount = 0;
-    let accentCount = 0;
-    for (const block of segment.pattern) {
-      const size = block.depth * 2;
-      SCRATCH_POSITION.set(block.x, block.y, block.z);
-      SCRATCH_SCALE.set(size, size, size);
-      // Each block in the ring is turned about Z to face the tube's axis.
-      const rotation =
-        block.rot === 0
-          ? IDENTITY_QUATERNION
-          : SCRATCH_QUATERNION.setFromAxisAngle(FORWARD_AXIS, block.rot);
-      SCRATCH_MATRIX.compose(SCRATCH_POSITION, rotation, SCRATCH_SCALE);
-      if (block.accent) {
-        this.accent.setMatrixAt(accentCount, SCRATCH_MATRIX);
-        SCRATCH_COLOR.setHex(palette.tunnelAccent);
-        this.accent.setColorAt(accentCount, SCRATCH_COLOR);
-        accentCount += 1;
+  /** Rewrites the instances of any segment that has been re-seeded. */
+  sync(segments: readonly TunnelSegment[]): void {
+    for (let i = 0; i < segments.length && i < WORLD.SEGMENT_COUNT; i += 1) {
+      const segment = segments[i]!;
+      if (this.built[i] === segment.revision) continue;
+      this.built[i] = segment.revision;
+      this.build(i, segment);
+    }
+  }
+
+  private build(slot: number, segment: TunnelSegment): void {
+    const { near, far } = segment;
+    const start = wrapDistance(segment.zeroDistance);
+    const place = attribute(this.hull.geometry, 'iPlace');
+    const shape = attribute(this.hull.geometry, 'iShape');
+    place.setXYZW(slot, start, wallRadius(near), wallRadius(far), (segment.index * 0.618034) % 1);
+    shape.setXYZW(slot, near.roll, far.roll, near.roughness, WALL_PATTERNS.indexOf(near.pattern));
+    place.needsUpdate = true;
+    shape.needsUpdate = true;
+
+    const fittingPlace = attribute(this.fittings.geometry, 'iPlace');
+    const fittingSize = attribute(this.fittings.geometry, 'iSize');
+    for (let i = 0; i < FITTINGS_PER_SEGMENT; i += 1) {
+      const index = slot * FITTINGS_PER_SEGMENT + i;
+      const fitting = segment.pattern[i];
+      if (fitting) {
+        fittingPlace.setXYZW(
+          index,
+          fitting.angle,
+          wrapDistance(segment.zeroDistance + fitting.along),
+          fitting.radius,
+          fitting.height,
+        );
+        fittingSize.setXYZ(index, fitting.halfWidth, fitting.halfLength, fitting.tint);
       } else {
-        this.base.setMatrixAt(baseCount, SCRATCH_MATRIX);
-        // Per-block variation so the walls read as masonry rather than a flat
-        // plane. Capped at 1.0: a block must never render brighter than the
-        // base tone the obstacle-contrast check is computed against.
-        const shade = 0.6 + ((block.wall * 7 + baseCount) % 11) / 27.5;
-        SCRATCH_COLOR.setHex(palette.tunnelBase).multiplyScalar(shade);
-        this.base.setColorAt(baseCount, SCRATCH_COLOR);
-        baseCount += 1;
+        // Zero size: the triangles collapse and nothing is drawn.
+        fittingPlace.setXYZW(index, 0, 0, 0, 0);
+        fittingSize.setXYZ(index, 0, 0, 0);
       }
     }
-    this.base.count = baseCount;
-    this.accent.count = accentCount;
-    this.base.instanceMatrix.needsUpdate = true;
-    this.accent.instanceMatrix.needsUpdate = true;
-    if (this.base.instanceColor) this.base.instanceColor.needsUpdate = true;
-    if (this.accent.instanceColor) this.accent.instanceColor.needsUpdate = true;
-  }
-
-  sync(segment: TunnelSegment, distance: number, palette: ResolvedPalette, repaint: boolean): void {
-    if (repaint || segment.index !== this.builtIndex) {
-      this.build(segment, palette);
-      this.builtIndex = segment.index;
-    }
-    this.group.position.z = segment.zAt(distance);
-  }
-
-  dispose(): void {
-    this.base.dispose();
-    this.accent.dispose();
-  }
-}
-
-export class TunnelView {
-  readonly group = new Group();
-  private readonly views: SegmentView[] = [];
-
-  constructor() {
-    for (let i = 0; i < WORLD.SEGMENT_COUNT; i += 1) {
-      const view = new SegmentView();
-      this.views.push(view);
-      this.group.add(view.group);
-    }
-  }
-
-  sync(segments: readonly TunnelSegment[], distance: number, palette: ResolvedPalette, repaint: boolean): void {
-    for (let i = 0; i < segments.length && i < this.views.length; i += 1) {
-      this.views[i]!.sync(segments[i]!, distance, palette, repaint);
-    }
+    fittingPlace.needsUpdate = true;
+    fittingSize.needsUpdate = true;
   }
 
   get drawCalls(): number {
-    return this.views.length * 2;
+    return 2;
   }
 
   dispose(): void {
-    for (const view of this.views) view.dispose();
+    this.hull.geometry.dispose();
+    this.fittings.geometry.dispose();
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Dust
+ * ------------------------------------------------------------------ */
+
+const STREAK_COUNT = 140;
+
+/** Dust streaking past between the player's area and the wall. */
+export class DustView {
+  readonly mesh = new Mesh(instanced(STREAK, STREAK_COUNT, { iPlace: 4 }), MATERIALS.streak);
+
+  constructor() {
+    const rng = mulberry32(0xd057);
+    const place = attribute(this.mesh.geometry, 'iPlace');
+    for (let i = 0; i < STREAK_COUNT; i += 1) {
+      place.setXYZW(i, rng() * Math.PI * 2, rng() * 160, 11.5 + rng() * 3.5, 0.3 + 0.7 * rng());
+    }
+    this.mesh.geometry.instanceCount = STREAK_COUNT;
+    this.mesh.frustumCulled = false;
+    this.mesh.matrixAutoUpdate = false;
+    this.mesh.renderOrder = ORDER.STREAK;
+  }
+
+  sync(distance: number, speed: number): void {
+    STREAK_UNIFORMS.uStreakDistance.value = distance % 160;
+    // About as far as the dust moves while a frame of film is exposed.
+    STREAK_UNIFORMS.uStreakLength.value = 0.3 + speed * 0.03;
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
   }
 }
 
@@ -155,71 +154,99 @@ export class TunnelView {
  * Obstacles
  * ------------------------------------------------------------------ */
 
-/** One rigidly-moving obstacle body: spinning parts and static parts. */
+const PART_ATTRIBUTES = { iOffset: 3, iSize: 3, iLook: 4 } as const;
+
+/** One rigidly-moving obstacle body: boxes and rings, spinning and static. */
 class BodyView {
-  readonly spin: InstancedMesh;
-  readonly still: InstancedMesh;
   inUse = false;
+  private readonly spinBox: Mesh<InstancedBufferGeometry>;
+  private readonly spinRing: Mesh<InstancedBufferGeometry>;
+  private readonly stillBox: Mesh<InstancedBufferGeometry>;
+  private readonly stillRing: Mesh<InstancedBufferGeometry>;
+  private readonly meshes: ReadonlyArray<Mesh<InstancedBufferGeometry>>;
 
   constructor(parent: Object3D) {
-    this.spin = new InstancedMesh(UNIT_BOX, MATERIALS.obstacle, RENDER.OBSTACLE_INSTANCE_CAPACITY);
-    this.still = new InstancedMesh(UNIT_BOX, MATERIALS.obstacle, RENDER.OBSTACLE_INSTANCE_CAPACITY);
-    for (const mesh of [this.spin, this.still]) {
+    const capacity = RENDER.OBSTACLE_INSTANCE_CAPACITY;
+    const box = (): Mesh<InstancedBufferGeometry> =>
+      new Mesh(instanced(BEVEL_BOX, capacity, PART_ATTRIBUTES), MATERIALS.obstacleBox);
+    const ring = (): Mesh<InstancedBufferGeometry> =>
+      new Mesh(instanced(BEVEL_RING, capacity, PART_ATTRIBUTES), MATERIALS.obstacleRing);
+    this.spinBox = box();
+    this.spinRing = ring();
+    this.stillBox = box();
+    this.stillRing = ring();
+    this.meshes = [this.spinBox, this.spinRing, this.stillBox, this.stillRing];
+    for (const mesh of this.meshes) {
       mesh.frustumCulled = false;
-      mesh.count = 0;
       mesh.visible = false;
+      mesh.renderOrder = ORDER.OBSTACLE;
       parent.add(mesh);
     }
   }
 
-  /** Bakes the body's boxes into local instance matrices. Runs once per spawn. */
-  build(source: BaseObstacle, palette: ResolvedPalette): void {
-    let spinCount = 0;
-    let stillCount = 0;
+  /** Writes the body's parts into instance attributes. Runs once per spawn. */
+  build(source: BaseObstacle, seed: number): void {
+    for (const mesh of this.meshes) mesh.geometry.instanceCount = 0;
     for (const part of source.parts) {
-      SCRATCH_POSITION.set(part.ox, part.oy, part.oz);
-      SCRATCH_SCALE.set(part.hx * 2, part.hy * 2, part.hz * 2);
-      SCRATCH_MATRIX.compose(SCRATCH_POSITION, IDENTITY_QUATERNION, SCRATCH_SCALE);
-      SCRATCH_COLOR.setHex(roleColour(part.role, palette));
-
-      const mesh = part.spins ? this.spin : this.still;
-      const index = part.spins ? spinCount : stillCount;
+      const mesh = part.spins
+        ? part.ring ? this.spinRing : this.spinBox
+        : part.ring ? this.stillRing : this.stillBox;
+      const geometry = mesh.geometry;
+      const index = geometry.instanceCount;
       if (index >= RENDER.OBSTACLE_INSTANCE_CAPACITY) continue;
-      mesh.setMatrixAt(index, SCRATCH_MATRIX);
-      mesh.setColorAt(index, SCRATCH_COLOR);
-      if (part.spins) spinCount += 1;
-      else stillCount += 1;
+      attribute(geometry, 'iOffset').setXYZ(index, part.ox, part.oy, part.oz);
+      attribute(geometry, 'iSize').setXYZ(index, part.hx, part.ring ? part.inner : part.hy, part.hz);
+      attribute(geometry, 'iLook').setXYZW(
+        index,
+        Math.cos(part.rot),
+        Math.sin(part.rot),
+        ROLE_INDEX[part.role],
+        seed,
+      );
+      geometry.instanceCount = index + 1;
     }
-
-    this.spin.count = spinCount;
-    this.still.count = stillCount;
-    this.spin.visible = spinCount > 0;
-    this.still.visible = stillCount > 0;
-    this.spin.instanceMatrix.needsUpdate = true;
-    this.still.instanceMatrix.needsUpdate = true;
-    if (this.spin.instanceColor) this.spin.instanceColor.needsUpdate = true;
-    if (this.still.instanceColor) this.still.instanceColor.needsUpdate = true;
+    for (const mesh of this.meshes) {
+      const count = mesh.geometry.instanceCount;
+      mesh.visible = count > 0;
+      if (count === 0) continue;
+      for (const [name, size] of Object.entries(PART_ATTRIBUTES)) {
+        const data = attribute(mesh.geometry, name);
+        // Upload only the part of the buffer in use.
+        data.clearUpdateRanges();
+        data.addUpdateRange(0, count * size);
+        data.needsUpdate = true;
+      }
+    }
   }
 
-  /** Per-frame update: one position and one rotation, whatever the box count. */
+  /** Per-frame update: one position and one rotation, whatever the part count. */
   place(source: BaseObstacle, z: number, time: number): void {
     const transform = source.transformAt(time, SCRATCH_TRANSFORM);
-    this.spin.position.set(transform.tx, transform.ty, z);
-    this.spin.rotation.z = transform.theta;
-    this.still.position.set(transform.tx, transform.ty, z);
+    for (const mesh of this.meshes) {
+      if (!mesh.visible) continue;
+      mesh.position.set(transform.tx, transform.ty, z);
+      if (mesh === this.spinBox || mesh === this.spinRing) mesh.rotation.z = transform.theta;
+    }
+  }
+
+  get drawCalls(): number {
+    let calls = 0;
+    for (const mesh of this.meshes) if (mesh.visible) calls += 1;
+    return calls;
+  }
+
+  /** Shows every mesh, so shaders can be compiled before the first obstacle. */
+  setVisible(visible: boolean): void {
+    for (const mesh of this.meshes) mesh.visible = visible;
   }
 
   release(): void {
     this.inUse = false;
-    this.spin.visible = false;
-    this.still.visible = false;
-    this.spin.count = 0;
-    this.still.count = 0;
+    this.setVisible(false);
   }
 
   dispose(): void {
-    this.spin.dispose();
-    this.still.dispose();
+    for (const mesh of this.meshes) mesh.geometry.dispose();
   }
 }
 
@@ -230,17 +257,23 @@ export class ObstacleView {
   private readonly assigned = new Map<number, BodyView[]>();
   private activeDrawCalls = 0;
 
+  constructor() {
+    this.pool.push(new BodyView(this.group));
+  }
+
+  /** Runs `compile` with one of everything visible. */
+  precompile(compile: () => void): void {
+    const body = this.pool[0]!;
+    body.setVisible(true);
+    compile();
+    body.setVisible(false);
+  }
+
   /**
    * Reconciles the live obstacle list with the mesh pool, then places every
    * body. Bodies are built only when an obstacle id first appears.
    */
-  sync(
-    active: readonly BaseObstacle[],
-    distance: number,
-    time: number,
-    palette: ResolvedPalette,
-    repaint: boolean,
-  ): void {
+  sync(active: readonly BaseObstacle[], distance: number, time: number): void {
     // Retire bodies whose obstacle has been recycled.
     for (const [id, bodies] of this.assigned) {
       if (!active.some((obstacle) => obstacle.id === id)) {
@@ -265,10 +298,9 @@ export class ObstacleView {
       for (let i = 0; i < count; i += 1) {
         const slot = SCRATCH_BODIES[i]!;
         const body = bodies![i]!;
-        if (isNew || repaint) body.build(slot.source, palette);
+        if (isNew) body.build(slot.source, ((obstacle.id * 7 + i) * 0.618034) % 1);
         body.place(slot.source, distance - obstacle.zeroDistance + slot.zOffset, time);
-        if (body.spin.visible) this.activeDrawCalls += 1;
-        if (body.still.visible) this.activeDrawCalls += 1;
+        this.activeDrawCalls += body.drawCalls;
       }
     }
   }

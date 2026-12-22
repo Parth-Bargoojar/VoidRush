@@ -1,19 +1,25 @@
 /**
- * O4 — Bullseye. Concentric rings: a solid core, a passable annular band, and a
- * solid outer field. The player threads the band rather than the centre.
+ * O4 — Bullseye. A solid core hung on three struts inside a round port. The
+ * middle of the tunnel is the one place not to be: the player threads the band
+ * around the core, between two struts.
  */
 
 import { OBSTACLE } from '../config/GameConfig';
 import type { ObstacleSpawnConfig, ObstacleType, RngLike } from '../types';
 import { BaseObstacle } from './Obstacle';
 import {
-  COVER_SQUARE,
   FRAME_OUTER,
-  addGridWithCircularHole,
-  addSquareFrame,
-  addVoxelBand,
+  LIP,
+  TRIM,
+  addBeam,
+  addPlateWithRoundHole,
+  addRing,
   openingLimitInBox,
 } from './shapes';
+
+const STRUTS = 3;
+/** Width of the hazard band round the core. */
+const CORE_BAND = 0.8;
 
 export class Bullseye extends BaseObstacle {
   readonly type: ObstacleType = 'BULLSEYE';
@@ -39,19 +45,33 @@ export class Bullseye extends BaseObstacle {
     const inner = radius - half;
     const outer = radius + half;
 
-    addVoxelBand(this.parts, 0, inner, OBSTACLE.CELL, 0, 0, 0, OBSTACLE.DEPTH_HALF, false, 'secondary', 'accent');
-    addGridWithCircularHole(
-      this.parts,
-      COVER_SQUARE,
-      OBSTACLE.CELL,
-      0,
-      0,
-      outer,
-      OBSTACLE.DEPTH_HALF,
-      'primary',
-      'accent',
-    );
-    addSquareFrame(this.parts, COVER_SQUARE, FRAME_OUTER, OBSTACLE.DEPTH_HALF, 'primary');
+    const depth = OBSTACLE.DEPTH_HALF;
+    addPlateWithRoundHole(this.parts, 0, 0, outer, FRAME_OUTER, depth, false, 'primary', 9, angle);
+
+    // Struts sit a sixth of a turn either side of the opening and opposite it.
+    // The band's radius is at least its half-width plus the core, so at that
+    // angle they always stand clear of the declared opening.
+    for (let i = 0; i < STRUTS; i += 1) {
+      const strut = angle + Math.PI / STRUTS + (i * Math.PI * 2) / STRUTS;
+      addBeam(
+        this.parts,
+        0,
+        0,
+        strut,
+        inner - LIP,
+        outer + LIP,
+        OBSTACLE.BULLSEYE_STRUT_HALF,
+        depth,
+        false,
+        'secondary',
+      );
+    }
+
+    const plate = Math.max(inner - LIP - CORE_BAND, 0);
+    addRing(this.parts, 0, 0, 0, 0, plate, depth, false, 'primary');
+    addRing(this.parts, 0, 0, 0, plate, inner - LIP, depth * TRIM.BAND, false, 'hazard');
+    addRing(this.parts, 0, 0, 0, inner - LIP, inner, depth * TRIM.LIP, false, 'accent');
+    addRing(this.parts, 0, 0, 0, 0, plate * 0.45, depth * TRIM.BRACKET, false, 'secondary');
 
     this.openings.push({ cx, cy, hx: half, hy: half, shape: 'circle', spins: false });
     this.plannedX = cx;

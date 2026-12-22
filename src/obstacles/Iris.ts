@@ -1,5 +1,5 @@
 /**
- * Iris — four leaves that open and close around a fixed hole. The width and
+ * Iris — four armoured leaves, behind a fixed round housing, that open and close around a fixed hole. The width and
  * the height breathe on independent phases, so the shape the player meets at
  * the crossing varies from a wide slit to a tall one to a square.
  *
@@ -18,14 +18,15 @@ import { IRIS, SLOWEST_LATERAL_SPEED } from '../config/ArchetypeConfig';
 import { oscillationPeakSpeedFor } from '../config/DifficultyConfig';
 import { GENERATION, OBSTACLE } from '../config/GameConfig';
 import { lerp } from '../utils/MathUtils';
-import type { ObstaclePart, ObstacleSpawnConfig, ObstacleType, Opening, PartRole, RngLike } from '../types';
+import type { ObstacleSpawnConfig, ObstacleType, Opening, PartRole, RngLike } from '../types';
 import { CompoundObstacle } from './CompoundObstacle';
-import { FRAME_OUTER, addBox, openingLimitInBox } from './shapes';
+import { FRAME_OUTER, addBox, addHousing, openingLimitInBox } from './shapes';
 
 const LEFT = 0;
 const RIGHT = 1;
 const BOTTOM = 2;
 const TOP = 3;
+const HOUSING = 4;
 
 export class Iris extends CompoundObstacle {
   readonly type: ObstacleType = 'IRIS';
@@ -42,7 +43,7 @@ export class Iris extends CompoundObstacle {
   phaseY = 0;
 
   constructor() {
-    super(4);
+    super(5);
   }
 
   override reset(): void {
@@ -97,6 +98,7 @@ export class Iris extends CompoundObstacle {
     // Each leaf reaches past the widest wall by its full travel.
     const extent = FRAME_OUTER + amplitude;
     const reach = maxHalf + IRIS.LEAF_EDGE;
+    addHousing(this.bodies[HOUSING]!.parts, depthHalf);
     this.buildLeaf(LEFT, -1, 0, this.phaseX, extent, reach, depthHalf * IRIS.LEAF_DEPTH_FACTORS[0]!);
     this.buildLeaf(RIGHT, 1, 0, this.phaseX, extent, reach, depthHalf * IRIS.LEAF_DEPTH_FACTORS[1]!);
     this.buildLeaf(BOTTOM, 0, -1, this.phaseY, extent, reach, depthHalf * IRIS.LEAF_DEPTH_FACTORS[2]!);
@@ -107,9 +109,8 @@ export class Iris extends CompoundObstacle {
 
   /**
    * One leaf: a panel from the wall to the hole's resting edge, moving outward
-   * along (dirX, dirY) as the hole opens. Its inner edge carries an emissive
-   * strip across the hole's span, with plain fillers either side of it, so no
-   * two boxes of the same leaf overlap.
+   * along (dirX, dirY) as the hole opens. Its inner edge carries a glowing strip
+   * and a hazard band across the hole's span. No two boxes of a leaf overlap.
    */
   private buildLeaf(
     index: number,
@@ -134,26 +135,25 @@ export class Iris extends CompoundObstacle {
     const across = horizontal ? this.holeY : this.holeX;
     const edge = centre + sign * this.baseHalf;
     const far = sign * extent;
-    const strip = IRIS.LEAF_EDGE;
-    const panelInner = edge + sign * strip;
+    const stripInner = edge + sign * IRIS.LEAF_EDGE;
+    const bandInner = stripInner + sign * IRIS.LEAF_BAND;
 
     const box = (u0: number, u1: number, v0: number, v1: number, role: PartRole): void => {
-      const lowU = Math.min(u0, u1);
-      const highU = Math.max(u0, u1);
-      if (highU - lowU <= 0 || v1 - v0 <= 0) return;
-      const uc = (lowU + highU) / 2;
+      const uc = (u0 + u1) / 2;
       const vc = (v0 + v1) / 2;
-      const hu = (highU - lowU) / 2;
+      const hu = Math.abs(u1 - u0) / 2;
       const hv = (v1 - v0) / 2;
-      pushBox(body.parts, horizontal, uc, vc, hu, hv, depthHalf, role);
+      if (horizontal) addBox(body.parts, uc, vc, 0, hu, hv, depthHalf, false, role);
+      else addBox(body.parts, vc, uc, 0, hv, hu, depthHalf, false, role);
     };
 
-    // Main panel, full height of the slab.
-    box(panelInner, far, -extent, extent, 'primary');
-    // The edge column: accent strip across the hole's span, plain above and below.
-    box(edge, panelInner, across - reach, across + reach, 'accent');
-    box(edge, panelInner, across + reach, extent, 'primary');
-    box(edge, panelInner, -extent, across - reach, 'primary');
+    // The main panel, full height of the slab, then the hazard band and the
+    // glowing edge across the hole's span, with plain plate either side.
+    box(bandInner, far, -extent, extent, 'primary');
+    box(stripInner, bandInner, across - reach, across + reach, 'hazard');
+    box(edge, stripInner, across - reach, across + reach, 'accent');
+    box(edge, bandInner, across + reach, extent, 'primary');
+    box(edge, bandInner, -extent, across - reach, 'primary');
   }
 
   /** The hole at time `t`. Its size changes; its centre does not. */
@@ -170,19 +170,4 @@ export class Iris extends CompoundObstacle {
       },
     ];
   }
-}
-
-/** Appends a box given in (travel axis, other axis) coordinates. */
-function pushBox(
-  parts: ObstaclePart[],
-  horizontal: boolean,
-  uc: number,
-  vc: number,
-  hu: number,
-  hv: number,
-  depthHalf: number,
-  role: PartRole,
-): void {
-  if (horizontal) addBox(parts, uc, vc, 0, hu, hv, depthHalf, false, role);
-  else addBox(parts, vc, uc, 0, hv, hu, depthHalf, false, role);
 }

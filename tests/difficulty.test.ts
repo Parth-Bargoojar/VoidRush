@@ -84,7 +84,15 @@ describe('difficulty curve', () => {
   });
 
   it('offers only static archetypes during the INTRO phase', () => {
-    const moving = new Set(['MOVING_GATE', 'ROTATING_CROSS', 'ROTATING_RING', 'FAN', 'COMBINATION']);
+    const moving = new Set([
+      'MOVING_GATE',
+      'ROTATING_RING',
+      'FAN',
+      'IRIS',
+      'PENDULUM',
+      'FEINT_GATE',
+      'COMBINATION',
+    ]);
     for (const [type] of TYPE_WEIGHTS.INTRO) {
       expect(moving.has(type), `${type} must not appear during INTRO`).toBe(false);
     }

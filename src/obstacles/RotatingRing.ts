@@ -1,6 +1,6 @@
 /**
- * O — Rotating Ring. A spinning disc with an off-centre circular hole, so the
- * passage orbits the tunnel axis.
+ * O — Rotating Ring. A great wheel with an off-centre round port, turning behind
+ * a fixed housing, so the passage orbits the tunnel axis.
  *
  * The body is a disc rather than a square: a square body would expose its
  * corners as it turned, leaving an unplanned way through.
@@ -8,14 +8,13 @@
 
 import { rotationSpeedFor } from '../config/DifficultyConfig';
 import { GENERATION, OBSTACLE } from '../config/GameConfig';
-import { TUNNEL } from '../config/TunnelConfig';
 import type { ObstacleSpawnConfig, ObstacleType, RngLike } from '../types';
 import { BaseObstacle } from './Obstacle';
 import {
-  FRAME_OUTER,
+  COVER_DISC,
   OPENING_BOUND,
-  addSpinningDisc,
-  addSquareFrame,
+  addHousing,
+  addPlateWithRoundHole,
   openingLimitInBox,
 } from './shapes';
 
@@ -49,15 +48,19 @@ export class RotatingRing extends BaseObstacle {
     // exactly at the crossing time.
     this.spinPhase = angle - this.spinRate * config.tCross;
 
-    addSpinningDisc(this.parts, offset, 0, half, OBSTACLE.DEPTH_HALF, 'primary', 'accent');
-    // Static housing out to the tunnel wall; the disc turns beneath it.
-    addSquareFrame(
+    // Braces run out from the port, which makes the turning easy to read.
+    addPlateWithRoundHole(
       this.parts,
-      TUNNEL.SPIN_FRAME_INNER,
-      FRAME_OUTER,
+      offset,
+      0,
+      half,
+      COVER_DISC,
       OBSTACLE.DEPTH_HALF,
-      'secondary',
+      true,
+      'primary',
+      6,
     );
+    addHousing(this.parts, OBSTACLE.DEPTH_HALF);
 
     this.openings.push({
       cx: offset,

@@ -87,12 +87,11 @@ export class SplitGate extends BaseObstacle {
         this.parts,
         axis,
         axis === 'x' ? ty : tx,
-        { c: axis === 'x' ? tx : ty, half: safeHalf },
-        { c: axis === 'x' ? slotX : slotY, half: thread },
+        { c: axis === 'x' ? tx : ty, half: safeHalf, lip: 'accent' },
+        { c: axis === 'x' ? slotX : slotY, half: thread, lip: 'bonus' },
         FRAME_OUTER,
         OBSTACLE.DEPTH_HALF,
         'primary',
-        'accent',
       );
       break;
     }

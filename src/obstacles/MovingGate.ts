@@ -1,5 +1,5 @@
 /**
- * O6 — Moving Gate. A gate whose opening oscillates on X or Y.
+ * O6 — Moving Gate. A gate that slides on X or Y behind a fixed round housing.
  *
  * The slab is built wider than the cross-section by twice the amplitude, so
  * that sliding it can never expose a gap at the tunnel wall — the classic way
@@ -9,12 +9,25 @@
 import { DIFFICULTY, oscillationPeakSpeedFor } from '../config/DifficultyConfig';
 import { GENERATION, OBSTACLE } from '../config/GameConfig';
 import { lerp } from '../utils/MathUtils';
-import type { ObstacleSpawnConfig, ObstacleType, RngLike } from '../types';
-import { BaseObstacle } from './Obstacle';
-import { COVER_SQUARE, FRAME_OUTER, addSlabWithRectHole, openingLimitInBox } from './shapes';
+import type { ObstacleSpawnConfig, ObstacleType, Opening, RngLike } from '../types';
+import { CompoundObstacle } from './CompoundObstacle';
+import {
+  COVER_SQUARE,
+  FRAME_OUTER,
+  addHousing,
+  addSlabWithRectHole,
+  openingLimitInBox,
+} from './shapes';
 
-export class MovingGate extends BaseObstacle {
+const HOUSING = 0;
+const SLAB = 1;
+
+export class MovingGate extends CompoundObstacle {
   readonly type: ObstacleType = 'MOVING_GATE';
+
+  constructor() {
+    super(2);
+  }
 
   protected build(config: ObstacleSpawnConfig, rng: RngLike): void {
     this.setDepthHalf(OBSTACLE.DEPTH_HALF);
@@ -28,18 +41,21 @@ export class MovingGate extends BaseObstacle {
     const peakSpeed = oscillationPeakSpeedFor(config.difficulty, config.overdrive);
     const frequency = peakSpeed / (Math.PI * 2 * amplitude);
 
+    addHousing(this.bodies[HOUSING]!.parts, OBSTACLE.DEPTH_HALF);
+
+    const slab = this.bodies[SLAB]!;
     const horizontal = rng.chance(0.5);
-    this.oscAxisX = horizontal ? 1 : 0;
-    this.oscAxisY = horizontal ? 0 : 1;
-    this.oscAmplitude = amplitude;
-    this.oscFrequency = frequency;
-    this.oscPhase = rng.range(0, Math.PI * 2);
+    slab.oscAxisX = horizontal ? 1 : 0;
+    slab.oscAxisY = horizontal ? 0 : 1;
+    slab.oscAmplitude = amplitude;
+    slab.oscFrequency = frequency;
+    slab.oscPhase = rng.range(0, Math.PI * 2);
 
     // Solve the rest position so the opening sits on the target at crossing time.
     const offsetAtCross =
-      amplitude * Math.sin(Math.PI * 2 * frequency * config.tCross + this.oscPhase);
-    const restX = config.targetX - this.oscAxisX * offsetAtCross;
-    const restY = config.targetY - this.oscAxisY * offsetAtCross;
+      amplitude * Math.sin(Math.PI * 2 * frequency * config.tCross + slab.oscPhase);
+    const restX = config.targetX - slab.oscAxisX * offsetAtCross;
+    const restY = config.targetY - slab.oscAxisY * offsetAtCross;
 
     // Grow the opening by what the crossing window will take off it, so the
     // player never has to be frame-perfect on a sliding gate.
@@ -55,7 +71,7 @@ export class MovingGate extends BaseObstacle {
     const extent = Math.max(COVER_SQUARE + amplitude * 2, FRAME_OUTER + amplitude);
 
     addSlabWithRectHole(
-      this.parts,
+      slab.parts,
       restX,
       restY,
       half,
@@ -63,10 +79,9 @@ export class MovingGate extends BaseObstacle {
       extent,
       OBSTACLE.DEPTH_HALF,
       'primary',
-      'accent',
     );
 
-    this.openings.push({
+    slab.openings.push({
       cx: restX,
       cy: restY,
       hx: half,
@@ -75,5 +90,10 @@ export class MovingGate extends BaseObstacle {
       spins: false,
     });
     this.plannedHalf = half;
+  }
+
+  /** The way through belongs to the sliding slab. */
+  override getOpenings(t: number): Opening[] {
+    return this.bodies[SLAB]!.getOpenings(t);
   }
 }

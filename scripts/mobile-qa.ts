@@ -31,6 +31,8 @@ const QA_SETTINGS = {
   effectsIntensity: 0.4,
   fov: 75,
   bloom: false,
+  // AUTO steers with the joystick on phones; this pass is about tilt.
+  controlMode: 'tilt',
 };
 
 const failures: string[] = [];
@@ -185,7 +187,7 @@ async function main(): Promise<void> {
       check(await waitFor(page, stateIs('MENU')), 'boots to the main menu');
       let d = await diag(page);
       check(d.tiltStatus === 'needs-permission', `tilt waits for a gesture (status ${d.tiltStatus})`);
-      check(d.control === 'tilt', 'AUTO resolves to tilt on a touch device');
+      check(d.control === 'tilt', 'tilt mode steers by tilt on a touch device');
       check(
         (await page.evaluate<number>('window.__qaPermissionCalls')) === 0,
         'no permission request on page load',
@@ -258,7 +260,16 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: /^resume$/i }).tap();
       check(await waitFor(page, `!!document.querySelector('.calibrate')`, 10_000), 'resume recalibrates first');
       check(await waitFor(page, stateIs('PLAYING'), 30_000), 'then resumes');
-      const rotated = await lean(page, 15, 45, 1500);
+      let rotated = await lean(page, 15, 45, 1500);
+      // This run is several seconds old and nobody is dodging, so it may end on
+      // an obstacle before the ship can move. Steer a fresh one in that case.
+      const ended = (await diag(page)).state === 'GAME_OVER';
+      if (rotated.dx <= 0.5 && ended) {
+        console.info('    note  the run had ended; steering again on a fresh one');
+        await page.getByRole('button', { name: /restart/i }).first().tap();
+        await waitFor(page, stateIs('PLAYING'), 30_000);
+        rotated = await lean(page, 15, 45, 1500);
+      }
       check(rotated.dx > 0.5, `landscape-right mapping steers right (dx ${rotated.dx.toFixed(2)})`);
 
       if ((await diag(page)).state === 'GAME_OVER') {
@@ -375,22 +386,39 @@ async function main(): Promise<void> {
       await context.close();
     }
 
-    /* ---- Portrait: suggested, not required ---------------------------- */
+    /* ---- Portrait: does not play --------------------------------------- */
     step = 'portrait';
     console.info('  [portrait]');
     {
       const { context, page } = await newPhone(browser, 'granted', PORTRAIT);
+      await page.addInitScript(
+        `localStorage.setItem('voidrush-settings', ${JSON.stringify(JSON.stringify({ ...QA_SETTINGS, controlMode: 'auto' }))})`,
+      );
+      const gate = page.locator('.rotate-gate');
+      const play = page.getByRole('button', { name: /^play$/i });
       await page.goto(url);
       await waitFor(page, stateIs('MENU'));
-      const hint = await page.locator('.rotate-hint').innerText().catch(() => '');
-      check(/rotate device/i.test(hint) && /best experience/i.test(hint), 'ROTATE DEVICE / FOR BEST EXPERIENCE shown');
-      await shoot(page, '08-portrait-hint');
-      await page.getByRole('button', { name: /dismiss/i }).tap();
-      check((await page.locator('.rotate-hint').count()) === 0, 'hint dismisses');
-      await page.evaluate(`window.__qaPose(0, 45)`);
-      await page.evaluate(`window.__qaSensor(true)`);
-      await page.getByRole('button', { name: /^play$/i }).tap();
-      check(await waitFor(page, stateIs('PLAYING'), 30_000), 'portrait still plays');
+      check(/turn your phone sideways/i.test(await gate.innerText()), 'rotate screen shown');
+      check((await play.count()) === 0, 'no Play button in portrait');
+      check((await page.getByRole('button', { name: /dismiss|close/i }).count()) === 0, 'it cannot be dismissed');
+      await shoot(page, '08-portrait-gate');
+
+      await page.setViewportSize(LANDSCAPE);
+      check(await waitFor(page, `!document.querySelector('.rotate-gate')`, 10_000), 'turning sideways clears it');
+      await play.tap();
+      check(await waitFor(page, stateIs('PLAYING'), 30_000), 'landscape plays');
+
+      await page.setViewportSize(PORTRAIT);
+      check(await waitFor(page, stateIs('PAUSED'), 10_000), 'turning upright mid-run pauses');
+      check(/run is paused/i.test(await gate.innerText()), 'rotate screen says the run is paused');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(500);
+      check((await diag(page)).state === 'PAUSED', 'no key resumes in portrait');
+
+      await page.setViewportSize(LANDSCAPE);
+      await page.getByRole('button', { name: /^resume$/i }).tap();
+      check(await waitFor(page, stateIs('PLAYING'), 10_000), 'turning back offers Resume, and it works');
       await context.close();
     }
 

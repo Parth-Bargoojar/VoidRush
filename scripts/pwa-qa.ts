@@ -98,6 +98,16 @@ try {
   }
   const apple = await fetch(`${base}icons/apple-touch-icon-180.png`);
   check(apple.ok, 'apple-touch-icon served');
+  const html = await (await fetch(base)).text();
+  const tabIcons = [...html.matchAll(/<link rel="icon"[^>]*type="([^"]+)"[^>]*href="\.\/([^"]+)"/g)];
+  check(tabIcons.length === 3, 'three browser tab icons linked');
+  for (const [, type, href] of tabIcons) {
+    const icon = await fetch(`${base}${href}`);
+    check(
+      icon.ok && (icon.headers.get('content-type') ?? '').startsWith(type!),
+      `tab icon ${href} served as ${type}`,
+    );
+  }
 
   // ------------------------------------------------- install + service worker
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
@@ -251,14 +261,14 @@ try {
   );
   await ios.close();
 
-  // Portrait does not break.
+  // Portrait asks for landscape.
   const portrait = await browser.newContext({ ...devices['Pixel 7'] });
   const portraitPage = await portrait.newPage();
   await portraitPage.goto(`${base}?qa=1`);
   check(await waitFor(portraitPage, stateIs('MENU')), 'portrait phone boots');
   check(
-    await portraitPage.getByText(/rotate/i).first().isVisible().catch(() => false),
-    'portrait shows rotate hint',
+    await portraitPage.getByText(/turn your phone sideways/i).first().isVisible().catch(() => false),
+    'portrait shows the rotate screen',
   );
   await portrait.close();
 

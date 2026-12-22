@@ -106,6 +106,12 @@ export function oscillationPeakSpeedFor(d: number, overdrive = 0): number {
   );
 }
 
+type TypeTable = ReadonlyArray<readonly [ObstacleType, number]>;
+
+function table(...rows: ReadonlyArray<readonly [ObstacleType, number]>): TypeTable {
+  return Object.freeze(rows);
+}
+
 /**
  * Obstacle type availability and relative weight per phase.
  *
@@ -114,86 +120,63 @@ export function oscillationPeakSpeedFor(d: number, overdrive = 0): number {
  * [PRD Phase 2 — BUILD] introduces moving and rotating obstacles.
  * [PRD Phase 3 — INTENSE] introduces combinations.
  *
- * The second-wave archetypes follow the same ladder: the split gate and iris
- * test positioning only, so they arrive in BUILD; the orbit, feint, pendulum
- * and serpent ask for prediction or continuous steering, so they wait for
- * INTENSE.
+ * Every archetype has to earn its place with a skill of its own. The feint,
+ * pendulum and serpent ask for prediction or continuous steering, so they wait
+ * for INTENSE, and the plain gate retires there: from then on it is only seen
+ * as a combination layer or as the generator's safe fallback.
  */
-export const TYPE_WEIGHTS: Readonly<Record<DifficultyTier, ReadonlyArray<readonly [ObstacleType, number]>>> =
-  Object.freeze({
-    INTRO: Object.freeze([
-      ['STATIC_GATE', 5],
-      ['RING', 3],
-      ['CROSS', 2],
-    ] as ReadonlyArray<readonly [ObstacleType, number]>),
-    BUILD: Object.freeze([
-      ['STATIC_GATE', 3],
-      ['RING', 2],
-      ['CROSS', 2],
-      ['BULLSEYE', 2],
-      ['MOVING_GATE', 3],
-      ['ROTATING_CROSS', 2],
-      ['ROTATING_RING', 2],
-      ['FAN', 2],
-      ['CAGE', 2],
-      // Second wave: introduced gently, one new skill at a time.
-      ['SPLIT_GATE', 2],
-      ['IRIS', 1],
-    ] as ReadonlyArray<readonly [ObstacleType, number]>),
-    INTENSE: Object.freeze([
-      ['STATIC_GATE', 2],
-      ['RING', 1],
-      ['CROSS', 1],
-      ['BULLSEYE', 2],
-      ['MOVING_GATE', 3],
-      ['ROTATING_CROSS', 3],
-      ['ROTATING_RING', 3],
-      ['FAN', 3],
-      ['CAGE', 3],
-      ['COMBINATION', 3],
-      ['SPLIT_GATE', 2],
-      ['IRIS', 2],
-      ['ORBIT_GATE', 2],
-      ['FEINT_GATE', 2],
-      ['PENDULUM', 2],
-      ['SERPENT', 1],
-    ] as ReadonlyArray<readonly [ObstacleType, number]>),
-    OVERLOAD: Object.freeze([
-      ['STATIC_GATE', 1],
-      ['RING', 1],
-      ['CROSS', 1],
-      ['BULLSEYE', 2],
-      ['MOVING_GATE', 3],
-      ['ROTATING_CROSS', 3],
-      ['ROTATING_RING', 3],
-      ['FAN', 4],
-      ['CAGE', 3],
-      ['COMBINATION', 5],
-      ['SPLIT_GATE', 2],
-      ['IRIS', 2],
-      ['ORBIT_GATE', 3],
-      ['FEINT_GATE', 2],
-      ['PENDULUM', 3],
-      ['SERPENT', 2],
-    ] as ReadonlyArray<readonly [ObstacleType, number]>),
-  });
+export const TYPE_WEIGHTS: Readonly<Record<DifficultyTier, TypeTable>> = Object.freeze({
+  INTRO: table(['STATIC_GATE', 4], ['RING', 4], ['BULLSEYE', 2]),
+  BUILD: table(
+    ['STATIC_GATE', 1],
+    ['RING', 2],
+    ['BULLSEYE', 2],
+    ['MOVING_GATE', 3],
+    ['ROTATING_RING', 3],
+    ['FAN', 3],
+    ['SPLIT_GATE', 2],
+    ['IRIS', 2],
+  ),
+  INTENSE: table(
+    ['RING', 1],
+    ['BULLSEYE', 2],
+    ['MOVING_GATE', 3],
+    ['ROTATING_RING', 3],
+    ['FAN', 4],
+    ['SPLIT_GATE', 2],
+    ['IRIS', 3],
+    ['FEINT_GATE', 3],
+    ['PENDULUM', 3],
+    ['SERPENT', 2],
+    ['COMBINATION', 3],
+  ),
+  OVERLOAD: table(
+    ['BULLSEYE', 1],
+    ['MOVING_GATE', 2],
+    ['ROTATING_RING', 3],
+    ['FAN', 4],
+    ['SPLIT_GATE', 2],
+    ['IRIS', 3],
+    ['FEINT_GATE', 3],
+    ['PENDULUM', 3],
+    ['SERPENT', 3],
+    ['COMBINATION', 5],
+  ),
+});
 
 /**
  * Sub-types a combination obstacle may stack. Combinations never nest.
  *
- * Of the second wave only the orbit gate and the iris are members: both are a
- * single opening the validator can chain through. A split gate widens the exit
- * region, a feint gate needs a long lead to stay fair, a pendulum's window is
- * too wide to stack, and a serpent is proved by its own flight test.
+ * Each member is a single opening the validator can chain through. A split gate
+ * widens the exit region, a feint gate needs a long lead to stay fair, a
+ * pendulum's window is too wide to stack, a bullseye is too easy to line up
+ * with its neighbours, and a serpent is proved by its own flight test.
  */
 export const COMBINATION_MEMBERS: ReadonlyArray<ObstacleType> = Object.freeze([
   'STATIC_GATE',
   'RING',
-  'CROSS',
   'MOVING_GATE',
-  'ROTATING_CROSS',
   'ROTATING_RING',
   'FAN',
-  'ORBIT_GATE',
   'IRIS',
 ]);

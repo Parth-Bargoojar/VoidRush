@@ -9,9 +9,10 @@ import { Game, stepsForSeconds } from '../src/game/Game';
 import { stepPlayer, createPlayer, effectiveLateralSpeed } from '../src/game/Player';
 import { MOVEMENT } from '../src/config/GameConfig';
 import { CombinationObstacle } from '../src/obstacles/CombinationObstacle';
+import type { RenderBody } from '../src/obstacles/Obstacle';
 import { ALL_OBSTACLE_TYPES, ObstacleFactory } from '../src/obstacles/ObstacleFactory';
 import { COVER_DISC, COVER_SQUARE } from '../src/obstacles/shapes';
-import { blockSeparation, generateSegmentPattern, hashPattern } from '../src/world/TunnelGenerator';
+import { fittingInnerRadius, generateSegmentPattern, hashPattern } from '../src/world/TunnelGenerator';
 import { Tunnel } from '../src/world/Tunnel';
 import { Rng } from '../src/utils/Random';
 import type { CollisionVolume, InputState } from '../src/types';
@@ -141,9 +142,13 @@ describe('object pooling', () => {
       },
       new Rng(1),
     );
-    expect(obstacle.parts.length).toBeGreaterThan(0);
+    expect(obstacle.partCount).toBeGreaterThan(0);
+    const bodies: RenderBody[] = [];
+    const slab = bodies[obstacle.renderBodies(bodies) - 1]!.source;
+    expect(slab.oscAmplitude).toBeGreaterThan(0);
     factory.release(obstacle);
-    expect(obstacle.parts.length).toBe(0);
+    expect(obstacle.partCount).toBe(0);
+    expect(slab.oscAmplitude).toBe(0);
     expect(obstacle.openings.length).toBe(0);
     expect(obstacle.id).toBe(0);
     expect(obstacle.state).toBe('IDLE');
@@ -231,18 +236,17 @@ describe('tunnel', () => {
     expect(hashes.size).toBe(segments);
   });
 
-  it('builds blocks that stay clear of the player clamp box', () => {
+  it('builds machinery that stays clear of the player clamp box', () => {
     const pattern: ReturnType<typeof generateSegmentPattern> = [];
     // Early, mid-run and late segments: the smooth tube, then rolled and rough.
     for (const index of [3, 60, 400]) {
       generateSegmentPattern(7, index, pattern);
       expect(pattern.length).toBeGreaterThan(0);
-      for (const block of pattern) {
-        // A block may protrude inward, but never into the player's reachable
-        // box. Separating-axis distance, so rotated blocks are judged by their
-        // true footprint. tests/tunnel.test.ts sweeps many more seeds.
-        expect(blockSeparation(block, WORLD.PLAYER_CLAMP + WORLD.PLAYER_RADIUS)).toBeGreaterThanOrEqual(
-          -1e-6,
+      for (const fitting of pattern) {
+        // Machinery stands inward of the hull, but never into the circle round
+        // the player's reachable box. tests/tunnel.test.ts sweeps many more seeds.
+        expect(fittingInnerRadius(fitting)).toBeGreaterThan(
+          Math.SQRT2 * (WORLD.PLAYER_CLAMP + WORLD.PLAYER_RADIUS),
         );
       }
     }
@@ -368,7 +372,7 @@ describe('obstacle geometry integrity', () => {
 
   it('places a rotating opening on its target at the crossing time', () => {
     const factory = new ObstacleFactory();
-    for (const type of ['ROTATING_RING', 'ROTATING_CROSS', 'FAN'] as const) {
+    for (const type of ['ROTATING_RING', 'FAN'] as const) {
       const obstacle = factory.acquire(type);
       obstacle.spawn(
         {

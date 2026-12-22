@@ -12,7 +12,7 @@
 
 import { OBSTACLE } from '../config/GameConfig';
 import { OBSTACLE_WEIGHTS } from '../config/ScoreConfig';
-import { pointToBoxDistance, smoothstep } from '../utils/MathUtils';
+import { pointToBoxDistance, pointToRingDistance, smoothstep } from '../utils/MathUtils';
 import type {
   CollisionVolume,
   ObstacleLifecycle,
@@ -78,7 +78,7 @@ export abstract class BaseObstacle implements Obstacle {
   z = 0;
   state: ObstacleLifecycle = 'IDLE';
 
-  /** Local-space solid boxes. Also the exact source of the rendered geometry. */
+  /** Local-space solids. Also the exact source of the rendered geometry. */
   readonly parts: ObstaclePart[] = [];
   /** Local-space traversable regions. */
   readonly openings: LocalOpening[] = [];
@@ -93,11 +93,6 @@ export abstract class BaseObstacle implements Obstacle {
   oscPhase = 0;
   oscAxisX = 0;
   oscAxisY = 0;
-
-  /** Circular translation: offset(t) = r * (cos, sin)(orbitRate * t + orbitPhase). */
-  orbitRadius = 0;
-  orbitRate = 0;
-  orbitPhase = 0;
 
   /** Pendulum swing added to the spin angle: amp * cos(swingRate * t + swingPhase). */
   swingAmplitude = 0;
@@ -182,9 +177,6 @@ export abstract class BaseObstacle implements Obstacle {
     this.oscPhase = 0;
     this.oscAxisX = 0;
     this.oscAxisY = 0;
-    this.orbitRadius = 0;
-    this.orbitRate = 0;
-    this.orbitPhase = 0;
     this.swingAmplitude = 0;
     this.swingRate = 0;
     this.swingPhase = 0;
@@ -214,8 +206,7 @@ export abstract class BaseObstacle implements Obstacle {
 
   /**
    * The rigid transform of the body at absolute time `t`. Every motion term is
-   * closed-form; terms an archetype does not use are zero and skipped, so the
-   * original archetypes compute exactly what they always did.
+   * closed-form; terms an archetype does not use are zero and skipped.
    */
   transformAt(t: number, out: ObstacleTransform): ObstacleTransform {
     out.theta = this.spinPhase + this.spinRate * t;
@@ -229,11 +220,6 @@ export abstract class BaseObstacle implements Obstacle {
     } else {
       out.tx = 0;
       out.ty = 0;
-    }
-    if (this.orbitRadius !== 0) {
-      const angle = this.orbitRate * t + this.orbitPhase;
-      out.tx += this.orbitRadius * Math.cos(angle);
-      out.ty += this.orbitRadius * Math.sin(angle);
     }
     if (this.slideDuration > 0) {
       const k = smoothstep((t - this.slideStart) / this.slideDuration);
@@ -265,17 +251,19 @@ export abstract class BaseObstacle implements Obstacle {
       if (p.spins) {
         cx = p.ox * cos - p.oy * sin + tr.tx;
         cy = p.ox * sin + p.oy * cos + tr.ty;
-        rot = tr.theta;
+        rot = tr.theta + p.rot;
       } else {
         cx = p.ox + tr.tx;
         cy = p.oy + tr.ty;
-        rot = 0;
+        rot = p.rot;
       }
       let slot = out[i];
       if (slot === undefined) {
-        slot = { cx: 0, cy: 0, cz: 0, hx: 0, hy: 0, hz: 0, rot: 0 };
+        slot = createVolume();
         out[i] = slot;
       }
+      slot.ring = p.ring;
+      slot.inner = p.inner;
       slot.cx = cx;
       slot.cy = cy;
       slot.cz = baseZ + p.oz;
@@ -322,7 +310,9 @@ export abstract class BaseObstacle implements Obstacle {
     let best = Number.POSITIVE_INFINITY;
     for (let i = 0; i < count; i += 1) {
       const v = SCRATCH_VOLUMES[i]!;
-      const d = pointToBoxDistance(px, py, pz, v.cx, v.cy, v.cz, v.hx, v.hy, v.hz, v.rot);
+      const d = v.ring
+        ? pointToRingDistance(px, py, pz, v.cx, v.cy, v.cz, v.inner, v.hx, v.hz)
+        : pointToBoxDistance(px, py, pz, v.cx, v.cy, v.cz, v.hx, v.hy, v.hz, v.rot);
       if (d < best) best = d;
       if (best < 0) return best;
     }
@@ -358,7 +348,7 @@ export abstract class BaseObstacle implements Obstacle {
     return false;
   }
 
-  /** Total number of solid boxes, used by pooling and budget assertions. */
+  /** Total number of solids, used by pooling and budget assertions. */
   get partCount(): number {
     return this.parts.length;
   }
@@ -380,6 +370,11 @@ export abstract class BaseObstacle implements Obstacle {
     }
     return 1;
   }
+}
+
+/** An empty collision volume, for callers that pool them. */
+export function createVolume(): CollisionVolume {
+  return { ring: false, inner: 0, cx: 0, cy: 0, cz: 0, hx: 0, hy: 0, hz: 0, rot: 0 };
 }
 
 /** One rigidly-moving piece of an obstacle. */

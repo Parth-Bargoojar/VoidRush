@@ -1,7 +1,8 @@
 /**
  * Main menu. The live tunnel renders behind at reduced intensity through the
  * same renderer and the same WebGL context — this screen is an overlay on the
- * game, not a separate page.
+ * game, not a separate page. The view behind is framed off-centre, so the menu
+ * sits beside the tunnel rather than over it (see CameraController).
  */
 
 import { Info, Maximize, Minimize, Play, Settings } from 'lucide-react';
@@ -10,6 +11,7 @@ import type { JoystickSide, PersistedStats } from '../types';
 import { formatNumber, formatTime } from '../utils/MathUtils';
 import { InstallAction } from '../pwa/InstallAction';
 import { fullscreenSupported, toggleFullscreen, useFullscreen } from './device';
+import { Wordmark } from './Wordmark';
 
 interface MainMenuProps {
   stats: PersistedStats;
@@ -69,11 +71,11 @@ export function MainMenu({
 
       <div className="menu">
         <div className="menu__brand">
-          <h1 className="title">VOIDRUSH</h1>
+          <h1 className="title">
+            <span className="visually-hidden">VOIDRUSH</span>
+            <Wordmark />
+          </h1>
           <p className="subtitle">Endless flight</p>
-          <p className="menu__creator">
-            Created by <span className="menu__creator-name">Parth Bargoojar</span>
-          </p>
         </div>
 
         <div className="menu__actions">
@@ -84,38 +86,24 @@ export function MainMenu({
             onClick={onPlay}
             onMouseEnter={onHover}
           >
-            <Play size={22} strokeWidth={2.25} aria-hidden="true" />
             Play
+            <Play size={24} strokeWidth={0} fill="currentColor" aria-hidden="true" />
           </button>
-
-          <div className="button-row">
-            <button
-              type="button"
-              className="button button--secondary"
-              onClick={onSettings}
-              onMouseEnter={onHover}
-            >
-              <Settings size={20} strokeWidth={2} aria-hidden="true" />
-              Settings
-            </button>
-            <button
-              type="button"
-              className="button button--secondary"
-              onClick={onCredits}
-              onMouseEnter={onHover}
-            >
-              <Info size={20} strokeWidth={2} aria-hidden="true" />
-              Credits
-            </button>
-          </div>
-
+          <button type="button" className="menu-link" onClick={onSettings} onMouseEnter={onHover}>
+            Settings
+            <Settings size={20} strokeWidth={2} aria-hidden="true" />
+          </button>
+          <button type="button" className="menu-link" onClick={onCredits} onMouseEnter={onHover}>
+            Credits
+            <Info size={20} strokeWidth={2} aria-hidden="true" />
+          </button>
           <InstallAction onHover={onHover} onClick={onInstallClick} />
         </div>
 
         {stats.bestScore > 0 && (
           <dl className="menu__stats">
-            <div>
-              <dt>Best</dt>
+            <div className="menu__best">
+              <dt>Best score</dt>
               <dd>{formatNumber(stats.bestScore)}</dd>
             </div>
             <div>
@@ -128,8 +116,10 @@ export function MainMenu({
             </div>
           </dl>
         )}
+      </div>
 
-        <p className="caption menu__hint">
+      <footer className="menu__footer">
+        <p className="menu__hint">
           {tilt ? (
             'Tilt to steer · Tap ❚❚ to pause'
           ) : gamepad ? (
@@ -152,7 +142,10 @@ export function MainMenu({
             </span>
           )}
         </p>
-      </div>
+        <p className="menu__creator">
+          Created by <span className="menu__creator-name">Parth Bargoojar</span>
+        </p>
+      </footer>
     </div>
   );
 }

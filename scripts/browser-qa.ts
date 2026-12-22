@@ -13,7 +13,7 @@
 
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, type ConsoleMessage, type Page } from 'playwright';
+import { chromium, type Browser, type ConsoleMessage, type Page } from 'playwright';
 import { preview, type PreviewServer } from 'vite';
 
 const OUT_DIR = path.resolve('artifacts/browser-qa');
@@ -166,6 +166,7 @@ async function main(): Promise<void> {
   console.info('  renderer: headless Chromium on SwiftShader (software; no GPU present)\n');
 
   let server: PreviewServer | null = null;
+  let browser: Browser | null = null;
   try {
     server = await preview({
       preview: { port: 4173, strictPort: true, open: false },
@@ -174,7 +175,7 @@ async function main(): Promise<void> {
     const base = server.resolvedUrls?.local[0] ?? 'http://localhost:4173/';
     const url = `${base}${base.endsWith('/') ? '' : '/'}?qa=1&seed=20260812`;
 
-    const browser = await chromium.launch({
+    browser = await chromium.launch({
       args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
     });
     // Functional steps run at 720p; the responsive pass covers the larger sizes.
@@ -298,6 +299,13 @@ async function main(): Promise<void> {
     /* ---- pause --------------------------------------------------------- */
     currentStep = 'pause';
     console.info('  [pause]');
+    // The steps above leave the ship unsteered for several seconds, long enough
+    // to hit something, and Escape rightly does nothing once a run is over.
+    // Pause and focus loss are therefore checked on a fresh run.
+    await page.goto(url, { waitUntil: 'load' });
+    await page.locator('button', { hasText: 'Play' }).click();
+    await page.waitForSelector('.hud', { timeout: 120_000 });
+    check((await diagnostics(page)).state === 'PLAYING', 'a fresh run is in progress');
     await page.keyboard.press('Escape');
     await page.waitForSelector('.screen--overlay', { timeout: 5000 });
     const paused = await diagnostics(page);
@@ -456,8 +464,9 @@ async function main(): Promise<void> {
     for (const error of errors) console.error(`      ${error.step}: ${error.text}`);
 
     await context.close();
-    await browser.close();
   } finally {
+    // Closed here so a failed step ends the script instead of leaving it hanging.
+    await browser?.close();
     await server?.close();
   }
 

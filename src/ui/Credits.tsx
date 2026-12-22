@@ -2,19 +2,9 @@
  * Credits. Original work; no third-party intellectual property is referenced.
  */
 
-import {
-  ArrowLeft,
-  AudioLines,
-  Box,
-  Code2,
-  Cpu,
-  Layers,
-  Shapes,
-  Sparkles,
-  User,
-  type LucideIcon,
-} from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { MUSIC_THEMES } from '../config/MusicThemes';
 import { Modal } from './Modal';
 
 interface CreditsProps {
@@ -22,22 +12,7 @@ interface CreditsProps {
   onHover: () => void;
 }
 
-interface Credit {
-  role: string;
-  name: string;
-  Icon: LucideIcon;
-}
-
-const CREDITS: readonly Credit[] = [
-  { role: 'Created by', name: 'Parth Bargoojar', Icon: User },
-  { role: 'Rendering', name: 'Three.js / WebGL', Icon: Box },
-  { role: 'Interface', name: 'React', Icon: Layers },
-  { role: 'Language', name: 'TypeScript', Icon: Code2 },
-  { role: 'Build', name: 'Vite', Icon: Cpu },
-  { role: 'Icons', name: 'Lucide', Icon: Sparkles },
-  { role: 'Audio', name: 'Web Audio API, synthesised', Icon: AudioLines },
-  { role: 'Geometry & palettes', name: 'Procedural, seeded', Icon: Shapes },
-];
+const BUILT_WITH = ['Three.js', 'React', 'TypeScript', 'Vite', 'Web Audio', 'Lucide icons'];
 
 export function Credits({ onBack, onHover }: CreditsProps): JSX.Element {
   const backRef = useRef<HTMLButtonElement>(null);
@@ -67,28 +42,37 @@ export function Credits({ onBack, onHover }: CreditsProps): JSX.Element {
         </button>
       }
     >
+      <div className="credits-lead">
+        <span className="credits-lead__role">Created by</span>
+        <strong className="credits-lead__name">Parth Bargoojar</strong>
+      </div>
+
       <p className="body-text">
-        VOIDRUSH is an original browser game. Every shape, colour and sound in it is generated in
-        code at runtime — there are no downloaded textures, models, fonts or audio files, and the
-        whole game runs offline from static files.
+        Every shape, texture, sound and note is made by code while you play. There are no image,
+        model or audio files, so the whole game works offline.
       </p>
 
-      <ul className="credits-list">
-        {CREDITS.map(({ role, name, Icon }) => (
-          <li key={role} className="credit">
-            <span className="credit__icon">
-              <Icon size={18} strokeWidth={2} aria-hidden="true" />
-            </span>
-            <span className="credit__text">
-              <span className="credit__role">{role}</span>
-              <strong className="credit__name">{name}</strong>
-            </span>
-          </li>
-        ))}
-      </ul>
+      <section className="settings-section">
+        <h3 className="section-title">Soundtrack</h3>
+        <ul className="tracks">
+          {MUSIC_THEMES.map(({ id, name, bpm }) => (
+            <li key={id}>
+              <span className="tracks__name">{name}</span>
+              <span className="tracks__tempo">
+                {bpm[0]}–{bpm[1]} BPM
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="settings-section">
+        <h3 className="section-title">Built with</h3>
+        <p className="built-with">{BUILT_WITH.join(' · ')}</p>
+      </section>
 
       <p className="tip">
-        Add <code>?seed=</code> to the address to replay an exact run.
+        Add <code>?seed=</code> and any word to the address to fly the same course every time.
       </p>
     </Modal>
   );

@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "VOIDRUSH - browser-based first-person endless voxel obstacle runner",
+  "description": "VOIDRUSH - browser-based first-person endless obstacle runner",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -16,6 +16,7 @@
     "e2e": "npm run build && tsx scripts/browser-qa.ts",
     "e2e:mobile": "npm run build && tsx scripts/mobile-qa.ts",
     "icons": "tsx scripts/generate-icons.ts",
+    "og": "tsx scripts/generate-og.ts",
     "e2e:pwa": "npm run build && tsx scripts/pwa-qa.ts",
     "e2e:gamepad": "npm run build && tsx scripts/gamepad-qa.ts"
   },

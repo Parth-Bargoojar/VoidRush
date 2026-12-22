@@ -1,24 +1,26 @@
 /**
  * VOIDRUSH — obstacle shape builders.
  *
- * Every builder appends axis-aligned boxes in obstacle-local space. These boxes
- * are simultaneously the collision volumes and the rendered geometry: the
- * renderer is driven from the same array, so a solid that is visible but not
- * collidable cannot exist by construction.
+ * Every obstacle is assembled from two solids: an oriented box and a flat ring
+ * (a disc when its inner radius is zero). The same part list drives collision
+ * and rendering, so a solid that is visible but not collidable cannot exist by
+ * construction, and what looks round or straight really is.
  *
  * Coverage rules that keep generation fair:
- *  - A non-spinning body must cover the square |x|,|y| <= COVER_SQUARE, which
- *    contains the player clamp box grown by the player radius.
- *  - A spinning body must cover the disc r <= COVER_DISC, because a square
- *    would expose its corners as it rotates.
+ *  - A body must block every position in the player clamp box except its
+ *    declared openings.
  *  - [PRD 6] Every body also reaches OBSTACLE_FRAME_OUTER, the widest wall the
- *    varying tunnel can present, so a wide section never shows open air around
- *    an obstacle that the player cannot actually use. Where the tunnel is
- *    narrower, the excess sits hidden behind the wall blocks.
+ *    round tunnel can present, so a wide section never shows open air around
+ *    an obstacle. The excess sits hidden behind the tunnel wall.
+ *
+ * Layering: a body is a plate with trim laid over it. Each trim layer stands
+ * proud of the one below by its own depth factor (`TRIM`), so no two faces ever
+ * share a plane, and all trim lies over solid plate, so it never narrows an
+ * opening.
  */
 
-import { GENERATION, OBSTACLE, WORLD } from '../config/GameConfig';
-import { OBSTACLE_FRAME_DEPTH_FACTOR, OBSTACLE_FRAME_OUTER, TUNNEL } from '../config/TunnelConfig';
+import { GENERATION, WORLD } from '../config/GameConfig';
+import { OBSTACLE_FRAME_OUTER, TUNNEL } from '../config/TunnelConfig';
 import type { ObstaclePart, PartRole } from '../types';
 
 /** Half-size of the square a static body must cover to block every position. */
@@ -44,22 +46,30 @@ export function minimumOpening(reachMargin: number): number {
   );
 }
 
-/**
- * Radius a spinning body must cover. At minimum the far corner of the clamp
- * box; in practice the corner of its static frame, so that the disc and the
- * frame together leave no unplanned gap at any angle.
- */
-export const COVER_DISC = Math.max(
-  Math.hypot(WORLD.PLAYER_CLAMP, WORLD.PLAYER_CLAMP) + WORLD.PLAYER_RADIUS + 0.8,
-  TUNNEL.SPIN_FRAME_INNER * Math.SQRT2 + 0.3,
-);
+/** Radius a spinning body reaches: tucked under the edge of its housing. */
+export const COVER_DISC = TUNNEL.HOUSING_RADIUS + 1;
 
-/** Half-size every obstacle body extends to, for the widest tunnel section. */
+/** Radius (or half-size) every obstacle body extends to. */
 export const FRAME_OUTER = OBSTACLE_FRAME_OUTER;
 
-/** Beyond this radius a spinning body may use a coarser voxel cell. */
-export const COARSE_FROM = WORLD.TUNNEL_HALF_WIDTH;
-export const COARSE_CELL = 3.5;
+/** Width of the glowing lip around an opening. */
+export const LIP = 0.34;
+/** Width of the hazard-striped band outside the lip. */
+const BAND = 1.1;
+/** Width of the machined bezel outside a round opening's band. */
+const BEZEL = 0.45;
+
+/** Depth factor of each trim layer relative to the plate it is laid over. */
+export const TRIM = Object.freeze({
+  BRACE: 1.06,
+  BAND: 1.1,
+  LIP: 1.14,
+  BRACKET: 1.18,
+  HOUSING: 1.32,
+});
+
+/** Half-width of the braces that run from an opening out to the wall. */
+const BRACE_HALF = 0.55;
 
 export function addBox(
   parts: ObstaclePart[],
@@ -71,51 +81,170 @@ export function addBox(
   hz: number,
   spins: boolean,
   role: PartRole,
+  rot = 0,
 ): void {
   if (hx <= 0 || hy <= 0 || hz <= 0) return;
   parts.push({
+    ring: false,
+    inner: 0,
     ox,
     oy,
     oz,
     hx,
     hy,
     hz: Math.max(hz, WORLD.MIN_PART_DEPTH / 2),
+    rot,
     spins,
     role,
   });
 }
 
-/** Thickness of the emissive lip drawn around an opening. */
-const LIP = 0.35;
+/** A flat ring between two radii; a disc when `inner` is zero. */
+export function addRing(
+  parts: ObstaclePart[],
+  ox: number,
+  oy: number,
+  oz: number,
+  inner: number,
+  outer: number,
+  hz: number,
+  spins: boolean,
+  role: PartRole,
+): void {
+  if (outer <= Math.max(0, inner) || hz <= 0) return;
+  parts.push({
+    ring: true,
+    inner: Math.max(0, inner),
+    ox,
+    oy,
+    oz,
+    hx: outer,
+    hy: outer,
+    hz: Math.max(hz, WORLD.MIN_PART_DEPTH / 2),
+    rot: 0,
+    spins,
+    role,
+  });
+}
+
+/** A straight beam from radius `r0` to `r1` along `angle`, seen from (cx, cy). */
+export function addBeam(
+  parts: ObstaclePart[],
+  cx: number,
+  cy: number,
+  angle: number,
+  r0: number,
+  r1: number,
+  halfWidth: number,
+  hz: number,
+  spins: boolean,
+  role: PartRole,
+): void {
+  if (r1 <= r0) return;
+  const mid = (r0 + r1) / 2;
+  addBox(
+    parts,
+    cx + Math.cos(angle) * mid,
+    cy + Math.sin(angle) * mid,
+    0,
+    (r1 - r0) / 2,
+    halfWidth,
+    hz,
+    spins,
+    role,
+    angle,
+  );
+}
+
+/** Four boxes framing a rectangle, `width` wide and starting `gap` outside it. */
+function addRectFrame(
+  parts: ObstaclePart[],
+  x: number,
+  y: number,
+  hx: number,
+  hy: number,
+  gap: number,
+  width: number,
+  hz: number,
+  role: PartRole,
+): void {
+  const w = width / 2;
+  const ix = hx + gap;
+  const iy = hy + gap;
+  addBox(parts, x - ix - w, y, 0, w, iy + width, hz, false, role);
+  addBox(parts, x + ix + w, y, 0, w, iy + width, hz, false, role);
+  addBox(parts, x, y - iy - w, 0, ix, w, hz, false, role);
+  addBox(parts, x, y + iy + w, 0, ix, w, hz, false, role);
+}
 
 /**
- * Emissive lip around a rectangular opening so the gap boundary reads at speed.
+ * Glowing lip around a rectangular opening so the gap boundary reads at speed.
  * Every box lies outside the opening, which therefore stays exactly as large
  * as declared.
  */
 export function addRectLips(
   parts: ObstaclePart[],
-  holeX: number,
-  holeY: number,
-  holeHX: number,
-  holeHY: number,
+  x: number,
+  y: number,
+  hx: number,
+  hy: number,
   depthHalf: number,
-  accentRole: PartRole,
+  role: PartRole,
 ): void {
-  const holeLeft = holeX - holeHX;
-  const holeRight = holeX + holeHX;
-  const holeBottom = holeY - holeHY;
-  const holeTop = holeY + holeHY;
-  addBox(parts, holeLeft - LIP, holeY, 0, LIP, holeHY + LIP * 2, depthHalf * 1.05, false, accentRole);
-  addBox(parts, holeRight + LIP, holeY, 0, LIP, holeHY + LIP * 2, depthHalf * 1.05, false, accentRole);
-  addBox(parts, holeX, holeBottom - LIP, 0, holeHX, LIP, depthHalf * 1.05, false, accentRole);
-  addBox(parts, holeX, holeTop + LIP, 0, holeHX, LIP, depthHalf * 1.05, false, accentRole);
+  addRectFrame(parts, x, y, hx, hy, 0, LIP, depthHalf * TRIM.LIP, role);
+}
+
+/** Four plates filling the square of half-size `extent` around a rectangle. */
+function addPlates(
+  parts: ObstaclePart[],
+  x: number,
+  y: number,
+  hx: number,
+  hy: number,
+  extent: number,
+  depthHalf: number,
+  role: PartRole,
+): void {
+  const left = x - hx + extent;
+  const right = extent - x - hx;
+  const top = extent - y - hy;
+  const bottom = y - hy + extent;
+  addBox(parts, -extent + left / 2, 0, 0, left / 2, extent, depthHalf, false, role);
+  addBox(parts, extent - right / 2, 0, 0, right / 2, extent, depthHalf, false, role);
+  addBox(parts, x, extent - top / 2, 0, hx, top / 2, depthHalf, false, role);
+  addBox(parts, x, -extent + bottom / 2, 0, hx, bottom / 2, depthHalf, false, role);
+}
+
+/**
+ * The trim outside a rectangular opening's lip: a hazard band, a bracket on
+ * each corner, and a brace running from each corner out to the tunnel wall. The
+ * braces converge on the opening, which draws the eye to the way through.
+ */
+function addRectTrim(
+  parts: ObstaclePart[],
+  x: number,
+  y: number,
+  hx: number,
+  hy: number,
+  depthHalf: number,
+): void {
+  addRectFrame(parts, x, y, hx, hy, LIP, BAND, depthHalf * TRIM.BAND, 'hazard');
+  const bracket = 0.8;
+  const reach = 2 * FRAME_OUTER;
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const bx = x + sx * (hx + LIP + bracket);
+      const by = y + sy * (hy + LIP + bracket);
+      const angle = Math.atan2(sy, sx);
+      addBeam(parts, bx, by, angle, 0, reach, BRACE_HALF, depthHalf * TRIM.BRACE, false, 'secondary');
+      addBox(parts, bx, by, 0, bracket, bracket, depthHalf * TRIM.BRACKET, false, 'secondary');
+    }
+  }
 }
 
 /**
  * A slab spanning `extent` in both axes with a rectangular hole cut out of it.
- * Built from four exact boxes, so the hole is exactly the size requested.
- * `lips` is false when the caller draws its own (see `addSlabWithTwinHoles`).
+ * The hole is exactly the size requested.
  */
 export function addSlabWithRectHole(
   parts: ObstaclePart[],
@@ -126,39 +255,11 @@ export function addSlabWithRectHole(
   extent: number,
   depthHalf: number,
   role: PartRole,
-  accentRole: PartRole = 'accent',
-  lips = true,
+  lipRole: PartRole = 'accent',
 ): void {
-  const left = -extent;
-  const right = extent;
-  const bottom = -extent;
-  const top = extent;
-
-  const holeLeft = holeX - holeHX;
-  const holeRight = holeX + holeHX;
-  const holeBottom = holeY - holeHY;
-  const holeTop = holeY + holeHY;
-
-  // Left and right panels span the full height.
-  if (holeLeft > left) {
-    const w = (holeLeft - left) / 2;
-    addBox(parts, left + w, 0, 0, w, extent, depthHalf, false, role);
-  }
-  if (right > holeRight) {
-    const w = (right - holeRight) / 2;
-    addBox(parts, holeRight + w, 0, 0, w, extent, depthHalf, false, role);
-  }
-  // Top and bottom panels only span the hole's width.
-  if (top > holeTop) {
-    const h = (top - holeTop) / 2;
-    addBox(parts, holeX, holeTop + h, 0, holeHX, h, depthHalf, false, role);
-  }
-  if (holeBottom > bottom) {
-    const h = (holeBottom - bottom) / 2;
-    addBox(parts, holeX, bottom + h, 0, holeHX, h, depthHalf, false, role);
-  }
-
-  if (lips) addRectLips(parts, holeX, holeY, holeHX, holeHY, depthHalf, accentRole);
+  addPlates(parts, holeX, holeY, holeHX + LIP, holeHY + LIP, extent, depthHalf, role);
+  addRectLips(parts, holeX, holeY, holeHX, holeHY, depthHalf, lipRole);
+  addRectTrim(parts, holeX, holeY, holeHX, holeHY, depthHalf);
 }
 
 /** One square hole of a twin-hole slab, positioned along the slab's split axis. */
@@ -167,13 +268,13 @@ export interface TwinHole {
   c: number;
   /** Half-extent on both axes. */
   half: number;
+  /** Colour of this hole's lip. */
+  lip: PartRole;
 }
 
 /**
  * A slab with two square holes side by side on one axis, sharing a centre on
- * the other, separated by a solid wall. Built exactly from boxes: the panels
- * around the union of both holes, the wall between them, fillers above and
- * below the smaller hole, and a lip around each hole.
+ * the other, separated by a solid wall.
  *
  * `axis` is the axis the holes are laid out along; `cv` is their shared centre
  * on the other axis. The holes must not overlap.
@@ -187,7 +288,6 @@ export function addSlabWithTwinHoles(
   extent: number,
   depthHalf: number,
   role: PartRole,
-  accentRole: PartRole,
 ): void {
   const lo = a.c <= b.c ? a : b;
   const hi = a.c <= b.c ? b : a;
@@ -196,38 +296,37 @@ export function addSlabWithTwinHoles(
     else addBox(parts, v, u, 0, hv, hu, depthHalf, false, boxRole);
   };
 
-  const uMin = lo.c - lo.half;
-  const uMax = hi.c + hi.half;
+  // The window holding both holes and their lips.
+  const uMin = lo.c - lo.half - LIP;
+  const uMax = hi.c + hi.half + LIP;
   const uc = (uMin + uMax) / 2;
   const hu = (uMax - uMin) / 2;
-  const vHalf = Math.max(lo.half, hi.half);
-
-  // Panels around the union of both holes.
-  if (axis === 'x') {
-    addSlabWithRectHole(parts, uc, cv, hu, vHalf, extent, depthHalf, role, accentRole, false);
-  } else {
-    addSlabWithRectHole(parts, cv, uc, vHalf, hu, extent, depthHalf, role, accentRole, false);
-  }
+  const vHalf = Math.max(lo.half, hi.half) + LIP;
+  const wx = axis === 'x' ? uc : cv;
+  const wy = axis === 'x' ? cv : uc;
+  const whx = axis === 'x' ? hu : vHalf;
+  const why = axis === 'x' ? vHalf : hu;
+  addPlates(parts, wx, wy, whx, why, extent, depthHalf, role);
+  addRectTrim(parts, wx, wy, whx - LIP, why - LIP, depthHalf);
 
   // The wall between the holes.
-  const wallLow = lo.c + lo.half;
-  const wallHigh = hi.c - hi.half;
+  const wallLow = lo.c + lo.half + LIP;
+  const wallHigh = hi.c - hi.half - LIP;
   if (wallHigh > wallLow) {
-    box((wallLow + wallHigh) / 2, cv, (wallHigh - wallLow) / 2, vHalf, role);
+    box((wallLow + wallHigh) / 2, cv, (wallHigh - wallLow) / 2, vHalf, 'secondary');
   }
 
   // Fill above and below whichever hole is shorter than the window.
   for (const hole of [lo, hi]) {
-    if (hole.half >= vHalf) continue;
-    const fill = (vHalf - hole.half) / 2;
-    const offset = (vHalf + hole.half) / 2;
-    box(hole.c, cv + offset, hole.half, fill, role);
-    box(hole.c, cv - offset, hole.half, fill, role);
-  }
-
-  for (const hole of [lo, hi]) {
-    if (axis === 'x') addRectLips(parts, hole.c, cv, hole.half, hole.half, depthHalf, accentRole);
-    else addRectLips(parts, cv, hole.c, hole.half, hole.half, depthHalf, accentRole);
+    const top = hole.half + LIP;
+    if (top < vHalf) {
+      const fill = (vHalf - top) / 2;
+      const offset = (vHalf + top) / 2;
+      box(hole.c, cv + offset, top, fill, 'secondary');
+      box(hole.c, cv - offset, top, fill, 'secondary');
+    }
+    if (axis === 'x') addRectLips(parts, hole.c, cv, hole.half, hole.half, depthHalf, hole.lip);
+    else addRectLips(parts, cv, hole.c, hole.half, hole.half, depthHalf, hole.lip);
   }
 }
 
@@ -236,147 +335,89 @@ export function offsetPartsZ(parts: ObstaclePart[], from: number, dz: number): v
   for (let i = from; i < parts.length; i += 1) parts[i]!.oz += dz;
 }
 
-/**
- * Voxelises the square |x|,|y| <= extent, skipping cells that intersect a
- * circular hole. A cell is emitted only when it lies entirely outside the hole,
- * so the requested hole radius is always fully clear.
- */
-export function addGridWithCircularHole(
+/** Lip, hazard band and bezel around a round opening. */
+export function addRoundTrim(
   parts: ObstaclePart[],
-  extent: number,
-  cell: number,
-  holeCx: number,
-  holeCy: number,
-  holeR: number,
-  depthHalf: number,
-  role: PartRole,
-  accentRole: PartRole,
-): void {
-  const half = cell / 2;
-  const cellDiag = half * Math.SQRT2;
-  const steps = Math.ceil(extent / cell);
-  for (let ix = -steps; ix <= steps; ix += 1) {
-    for (let iy = -steps; iy <= steps; iy += 1) {
-      const cx = ix * cell;
-      const cy = iy * cell;
-      const d = Math.hypot(cx - holeCx, cy - holeCy);
-      if (d - cellDiag < holeR) continue;
-      // Cells hugging the hole get the accent colour: this is the gap boundary.
-      const isRim = d - cellDiag < holeR + cell;
-      addBox(parts, cx, cy, 0, half, half, depthHalf, false, isRim ? accentRole : role);
-    }
-  }
-}
-
-/**
- * Voxelises an annular band, optionally skipping a circular hole. Used for
- * spinning bodies, where only a disc gives rotation-invariant coverage.
- */
-export function addVoxelBand(
-  parts: ObstaclePart[],
-  rInner: number,
-  rOuter: number,
-  cell: number,
-  holeCx: number,
-  holeCy: number,
-  holeR: number,
+  x: number,
+  y: number,
+  r: number,
   depthHalf: number,
   spins: boolean,
-  role: PartRole,
-  accentRole: PartRole,
 ): void {
-  const half = cell / 2;
-  const cellDiag = half * Math.SQRT2;
-  const steps = Math.ceil(rOuter / cell);
-  for (let ix = -steps; ix <= steps; ix += 1) {
-    for (let iy = -steps; iy <= steps; iy += 1) {
-      const cx = ix * cell;
-      const cy = iy * cell;
-      const r = Math.hypot(cx, cy);
-      // Keep a cell only if it lies wholly inside the band.
-      if (r - cellDiag < rInner || r + cellDiag > rOuter) continue;
-      if (holeR > 0) {
-        const d = Math.hypot(cx - holeCx, cy - holeCy);
-        if (d - cellDiag < holeR) continue;
-        const isRim = d - cellDiag < holeR + cell;
-        addBox(parts, cx, cy, 0, half, half, depthHalf, spins, isRim ? accentRole : role);
-        continue;
-      }
-      addBox(parts, cx, cy, 0, half, half, depthHalf, spins, role);
-    }
-  }
-}
-
-/**
- * Fills the disc r <= rOuter, skipping a circular hole. The region beyond
- * COARSE_FROM sits behind the tunnel walls, so it uses a coarser cell.
- */
-export function addSpinningDisc(
-  parts: ObstaclePart[],
-  holeCx: number,
-  holeCy: number,
-  holeR: number,
-  depthHalf: number,
-  role: PartRole,
-  accentRole: PartRole,
-): void {
-  addVoxelBand(parts, 0, COARSE_FROM, OBSTACLE.CELL, holeCx, holeCy, holeR, depthHalf, true, role, accentRole);
-  // The outer band sits behind the tunnel walls, so it can be coarser — but it
-  // still honours the hole, in case a wide opening reaches past COARSE_FROM.
-  addVoxelBand(
+  addRing(parts, x, y, 0, r, r + LIP, depthHalf * TRIM.LIP, spins, 'accent');
+  addRing(parts, x, y, 0, r + LIP, r + LIP + BAND, depthHalf * TRIM.BAND, spins, 'hazard');
+  addRing(
     parts,
-    COARSE_FROM,
-    COVER_DISC,
-    COARSE_CELL,
-    holeCx,
-    holeCy,
-    holeR,
-    depthHalf,
-    true,
-    role,
-    accentRole,
+    x,
+    y,
+    0,
+    r + LIP + BAND,
+    r + LIP + BAND + BEZEL,
+    depthHalf * TRIM.BRACKET,
+    spins,
+    'secondary',
   );
 }
 
+/** Radius at which a round opening's trim ends. */
+export function roundTrimOuter(r: number): number {
+  return r + LIP + BAND + BEZEL;
+}
+
 /**
- * A static square frame between half-sizes `inner` and `outer`, built from four
- * boxes. It carries a body out to the widest tunnel wall. The frame sits a
- * fraction deeper than the body so shared faces never z-fight.
+ * A plate with a true circular hole of radius `r` at (x, y), solid out to
+ * radius `outer` from the axis, with braces running out from the opening.
  */
-export function addSquareFrame(
+export function addPlateWithRoundHole(
   parts: ObstaclePart[],
-  inner: number,
+  x: number,
+  y: number,
+  r: number,
   outer: number,
   depthHalf: number,
+  spins: boolean,
   role: PartRole,
+  braces = 8,
+  firstBrace = 0,
 ): void {
-  if (outer <= inner) return;
-  const band = (outer - inner) / 2;
-  const mid = (outer + inner) / 2;
-  const hz = depthHalf * OBSTACLE_FRAME_DEPTH_FACTOR;
-  // Top and bottom span the full width; left and right fill between them.
-  addBox(parts, 0, mid, 0, outer, band, hz, false, role);
-  addBox(parts, 0, -mid, 0, outer, band, hz, false, role);
-  addBox(parts, -mid, 0, 0, band, inner, hz, false, role);
-  addBox(parts, mid, 0, 0, band, inner, hz, false, role);
-}
-
-/** A solid hub at the centre of a cross or fan. */
-export function addHub(
-  parts: ObstaclePart[],
-  radius: number,
-  depthHalf: number,
-  role: PartRole,
-): void {
-  addBox(parts, 0, 0, 0, radius, radius, depthHalf, true, role);
+  const reach = outer + Math.hypot(x, y);
+  addRing(parts, x, y, 0, r + LIP, reach, depthHalf, spins, role);
+  addRoundTrim(parts, x, y, r, depthHalf, spins);
+  for (let i = 0; i < braces; i += 1) {
+    addBeam(
+      parts,
+      x,
+      y,
+      firstBrace + (i / braces) * Math.PI * 2,
+      roundTrimOuter(r) - BEZEL / 2,
+      reach,
+      BRACE_HALF,
+      depthHalf * TRIM.BRACE,
+      spins,
+      'secondary',
+    );
+  }
 }
 
 /**
- * Radial arms or blades, laid out as chains of cubic cells along each spoke.
- *
- * Cells rather than one long rotated box: the part list stays axis-aligned in
- * local space, so the whole body needs only a single rotation about Z, and the
- * chunky cell chain is what gives the arms their voxel silhouette.
+ * The fixed collar a moving body turns or slides behind. It carries the body
+ * out to the tunnel wall and stands proud of everything that moves.
+ */
+export function addHousing(parts: ObstaclePart[], depthHalf: number): void {
+  const inner = TUNNEL.HOUSING_RADIUS;
+  addRing(parts, 0, 0, 0, inner, inner + 0.9, depthHalf * (TRIM.HOUSING + 0.06), false, 'hazard');
+  addRing(parts, 0, 0, 0, inner + 0.9, FRAME_OUTER, depthHalf * TRIM.HOUSING, false, 'secondary');
+}
+
+/** A layered hub at the centre of a fan: drum, glowing ring and cap. */
+export function addHub(parts: ObstaclePart[], radius: number, depthHalf: number): void {
+  addRing(parts, 0, 0, 0, 0, radius, depthHalf * 1.2, true, 'secondary');
+  addRing(parts, 0, 0, 0, radius * 0.5, radius * 0.72, depthHalf * 1.3, true, 'accent');
+}
+
+/**
+ * Radial blades. Each is one straight beam turned to its own angle, with a
+ * glowing spine and a hazard-striped root and tip.
  */
 export function addArms(
   parts: ObstaclePart[],
@@ -385,43 +426,15 @@ export function addArms(
   outerR: number,
   halfThickness: number,
   depthHalf: number,
-  role: PartRole,
-  accentRole: PartRole,
 ): void {
-  const span = outerR - hubR;
-  if (span <= 0 || count <= 0) return;
-  const cells = Math.max(1, Math.ceil(span / OBSTACLE.CELL));
-  const step = span / cells;
-  const half = Math.max(halfThickness, step / 2);
-
+  if (outerR <= hubR || count <= 0) return;
+  const inner = hubR * 0.8;
   for (let i = 0; i < count; i += 1) {
     const angle = (i / count) * Math.PI * 2;
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    for (let c = 0; c < cells; c += 1) {
-      const r = hubR + step * (c + 0.5);
-      addBox(
-        parts,
-        cos * r,
-        sin * r,
-        0,
-        half,
-        half,
-        depthHalf,
-        true,
-        c === cells - 1 ? accentRole : role,
-      );
-    }
+    addBeam(parts, 0, 0, angle, inner, outerR, halfThickness, depthHalf, true, 'primary');
+    addBeam(parts, 0, 0, angle, hubR + 1.2, outerR - 3.4, 0.17, depthHalf * TRIM.LIP, true, 'accent');
+    addBeam(parts, 0, 0, angle, outerR - 3, outerR, halfThickness - 0.06, depthHalf * TRIM.BAND, true, 'hazard');
   }
-}
-
-/**
- * Arms are staircases of axis-aligned cells, so a spoke running diagonally is
- * effectively thicker than its nominal half-thickness. Opening maths uses this
- * inflated value so a validated sector is never optimistic.
- */
-export function armEffectiveHalfThickness(halfThickness: number): number {
-  return halfThickness * Math.SQRT2;
 }
 
 /**

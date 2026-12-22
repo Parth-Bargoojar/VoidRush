@@ -44,7 +44,6 @@ export class StaticGate extends BaseObstacle {
       FRAME_OUTER,
       OBSTACLE.DEPTH_HALF,
       'primary',
-      'accent',
     );
 
     this.openings.push({

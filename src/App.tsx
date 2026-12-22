@@ -16,7 +16,7 @@ import { GameOver } from './ui/GameOver';
 import { HUD } from './ui/HUD';
 import { MainMenu } from './ui/MainMenu';
 import { PauseMenu } from './ui/PauseMenu';
-import { RotateHint } from './ui/RotateHint';
+import { RotateGate } from './ui/RotateGate';
 import { SettingsMenu } from './ui/SettingsMenu';
 import { TouchControls } from './ui/TouchControls';
 import { CalibrationOverlay } from './ui/CalibrationOverlay';
@@ -26,10 +26,9 @@ import { UpdateBanner } from './pwa/UpdateBanner';
 import {
   canHover,
   enterFullscreen,
-  isPortrait,
   landscapeRequired,
   lockLandscape,
-  useRotateSuggested,
+  useRotateRequired,
   useTouchInput,
 } from './ui/device';
 import type { ControlInfo, GameState, PersistedStats, RunStats, Settings } from './types';
@@ -61,7 +60,6 @@ export function App(): JSX.Element {
   const [fatal, setFatal] = useState<string | null>(null);
   const [control, setControl] = useState<ControlInfo>(INITIAL_CONTROL);
   const [calibration, setCalibration] = useState<AfterCalibration | null>(null);
-  const [rotateDismissed, setRotateDismissed] = useState(false);
   const [gamepad, setGamepad] = useState<GamepadInfo>(NO_GAMEPAD);
   const [, setMountTick] = useState(0);
   // Read by the controller handler, which is registered once at mount.
@@ -160,16 +158,13 @@ export function App(): JSX.Element {
       (settings.touchControls === 'auto' && (touchDetected || control.touchPrimary))) &&
     (!tiltSteering || settings.touchControls === 'on');
 
-  // Landscape is suggested on phones and tablets, never required. Turning the
-  // device mid-run pauses it, so the new layout (and, for tilt, the new grip)
-  // never lands the player straight into an obstacle. Tilt also pauses itself
-  // on any quarter turn, since its axes change (see VoidrushApp).
-  const rotateSuggested = useRotateSuggested();
-  const wasPortrait = useRef(rotateSuggested);
+  // Phones and tablets play in landscape only. Turned upright mid-run, the run
+  // pauses behind the rotate screen; turned back, it waits on the pause menu
+  // rather than dropping the player straight into an obstacle.
+  const rotateRequired = useRotateRequired();
   useEffect(() => {
-    if (wasPortrait.current !== rotateSuggested && state === 'PLAYING') appRef.current?.pause();
-    wasPortrait.current = rotateSuggested;
-  }, [rotateSuggested, state]);
+    appRef.current?.setPlayBlocked(rotateRequired);
+  }, [rotateRequired]);
 
   // Stop the page panning or bouncing under a thumb during a run, while menus
   // keep their normal scrolling (see body[data-state] in ui.css).
@@ -267,14 +262,31 @@ export function App(): JSX.Element {
     );
   }
 
+  const canvas = (
+    <canvas
+      ref={canvasRef}
+      aria-label={CANVAS_LABEL}
+      tabIndex={-1}
+      onContextMenu={(event) => event.preventDefault()}
+    />
+  );
+
+  // Instead of the other screens, not over them, so nothing behind can be used.
+  if (rotateRequired) {
+    return (
+      <>
+        {canvas}
+        <RotateGate
+          midRun={state === 'PLAYING' || state === 'PAUSED'}
+          onClick={() => appRef.current?.playSound('UI_CLICK')}
+        />
+      </>
+    );
+  }
+
   return (
     <>
-      <canvas
-        ref={canvasRef}
-        aria-label={CANVAS_LABEL}
-        tabIndex={-1}
-        onContextMenu={(event) => event.preventDefault()}
-      />
+      {canvas}
 
       {state === 'PLAYING' && showTouchControls && (
         <TouchControls
@@ -301,10 +313,9 @@ export function App(): JSX.Element {
             // Motion access first: iOS prompts only from an unspent gesture.
             launch(instance, 'start');
             // Phones lose a fifth of the screen to browser chrome; take it back
-            // while the tap still counts as a user gesture. Already sideways,
-            // hold the screen in landscape so tilting the phone mid-run cannot
-            // flip the view; held upright, respect the choice to play that way.
-            if (landscapeRequired() && !isPortrait()) void lockLandscape();
+            // while the tap still counts as a user gesture, and hold the screen
+            // in landscape so tilting the phone mid-run cannot flip the view.
+            if (landscapeRequired()) void lockLandscape();
             else if (touchDetected) void enterFullscreen();
           })}
           onSettings={click((instance) => instance.openSettings())}
@@ -384,16 +395,6 @@ export function App(): JSX.Element {
         (state === 'MENU' || state === 'PAUSED' || state === 'GAME_OVER') && (
           <UpdateBanner midRun={state === 'PAUSED'} />
         )}
-
-      {rotateSuggested && !rotateDismissed && state !== 'PLAYING' && calibration === null && (
-        <RotateHint
-          onClick={() => appRef.current?.playSound('UI_CLICK')}
-          onDismiss={() => {
-            appRef.current?.playSound('UI_CLICK');
-            setRotateDismissed(true);
-          }}
-        />
-      )}
     </>
   );
 }

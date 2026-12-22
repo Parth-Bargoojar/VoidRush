@@ -30,10 +30,15 @@ export interface RngLike {
  * ------------------------------------------------------------------ */
 
 /**
- * An oriented box in world space. `rot` is a rotation about the world Z axis
- * (radians); static parts use rot = 0, which the intersection test fast-paths.
+ * A solid in world space: an oriented box, or a flat ring about the Z axis.
+ * `rot` is a rotation about the world Z axis (radians); static parts use
+ * rot = 0, which the intersection test fast-paths.
  */
 export interface CollisionVolume {
+  /** True for a ring, whose outer radius is `hx` (= `hy`) and inner is `inner`. */
+  ring: boolean;
+  /** Inner radius of a ring; zero for a disc. Unused by boxes. */
+  inner: number;
   cx: number;
   cy: number;
   cz: number;
@@ -43,21 +48,34 @@ export interface CollisionVolume {
   rot: number;
 }
 
-/** A box in obstacle-local space, before the obstacle transform is applied. */
+/**
+ * A solid in obstacle-local space, before the obstacle transform is applied:
+ * a box, or a flat ring between two radii.
+ */
 export interface ObstaclePart {
+  /** True for a ring, whose outer radius is `hx` (= `hy`) and inner is `inner`. */
+  ring: boolean;
+  /** Inner radius of a ring; zero for a disc. Unused by boxes. */
+  inner: number;
   ox: number;
   oy: number;
   oz: number;
   hx: number;
   hy: number;
   hz: number;
+  /** The part's own rotation about Z within the body, in radians. */
+  rot: number;
   /** Parts belonging to the spinning body; false for a static frame. */
   spins: boolean;
   /** Which palette slot the renderer should use for this part. */
   role: PartRole;
 }
 
-export type PartRole = 'primary' | 'secondary' | 'accent';
+/**
+ * What a part is made of: painted armour, machined metal, a hazard-striped
+ * band, a glowing opening edge, or the glowing edge of an optional bonus slot.
+ */
+export type PartRole = 'primary' | 'secondary' | 'hazard' | 'accent' | 'bonus';
 
 /**
  * A traversable region on an obstacle, expressed in world X/Y at some instant.
@@ -78,16 +96,12 @@ export interface Opening {
 
 export type ObstacleType =
   | 'STATIC_GATE'
-  | 'CROSS'
   | 'RING'
   | 'BULLSEYE'
   | 'MOVING_GATE'
   | 'ROTATING_RING'
-  | 'ROTATING_CROSS'
   | 'FAN'
-  | 'CAGE'
   | 'COMBINATION'
-  | 'ORBIT_GATE'
   | 'FEINT_GATE'
   | 'SPLIT_GATE'
   | 'IRIS'

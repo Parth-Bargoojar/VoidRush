@@ -1,6 +1,5 @@
 /**
- * The second wave of archetypes: Orbit Gate, Feint Gate, Split Gate, Iris,
- * Pendulum and Serpent.
+ * Every archetype, one at a time.
  *
  * Each archetype's own fairness argument is checked here against its real
  * geometry, not taken on trust: what an obstacle declares as a way through must
@@ -40,8 +39,14 @@ import { Rng } from '../src/utils/Random';
 import type { InputState, ObstacleType } from '../src/types';
 import { AutopilotBot, DT, makeGenerator, runBot } from './helpers';
 
-const NEW_TYPES: ReadonlyArray<ObstacleType> = [
-  'ORBIT_GATE',
+/** Everything but the combination, which is built from these. */
+const TYPES: ReadonlyArray<ObstacleType> = [
+  'STATIC_GATE',
+  'RING',
+  'BULLSEYE',
+  'MOVING_GATE',
+  'ROTATING_RING',
+  'FAN',
   'FEINT_GATE',
   'SPLIT_GATE',
   'IRIS',
@@ -81,12 +86,14 @@ function openingIsClear(
   hy: number,
   t: number,
   zAt = 0,
+  shape: 'rect' | 'circle' = 'rect',
 ): string {
   const ix = hx - R;
   const iy = hy - R;
   if (ix < 0 || iy < 0) return '';
-  for (const u of [-1, -0.5, 0, 0.5, 1]) {
-    for (const v of [-1, -0.5, 0, 0.5, 1]) {
+  for (const u of [-1, -0.7, 0, 0.7, 1]) {
+    for (const v of [-1, -0.7, 0, 0.7, 1]) {
+      if (shape === 'circle' && Math.hypot(u, v) > 1) continue;
       const px = cx + u * ix;
       const py = cy + v * iy;
       const clearance = body.distanceToSolid(px, py, 0, t, zAt);
@@ -99,15 +106,28 @@ function openingIsClear(
 }
 
 describe('declared openings are honest', () => {
-  for (const type of NEW_TYPES.filter((name) => name !== 'SERPENT')) {
+  for (const type of TYPES.filter((name) => name !== 'SERPENT')) {
     it(`${type}: every declared opening is clear whenever it is declared`, () => {
       for (const seed of [3, 17]) {
         for (const obstacle of committed(type, seed, 20)) {
           // From well before the crossing (a feint's decoy is declared early)
-          // to after it, densely enough to catch a swinging pendulum.
-          for (let t = obstacle.tCross - 3; t <= obstacle.tCross + 0.5; t += 0.025) {
+          // to after it, densely enough to catch a swinging pendulum. A moving
+          // gate's hole may slide partly behind the fixed housing between
+          // crossings, so it is held to the window it is proved for.
+          const lead = type === 'MOVING_GATE' ? TW : 3;
+          const tail = type === 'MOVING_GATE' ? TW : 0.5;
+          for (let t = obstacle.tCross - lead; t <= obstacle.tCross + tail; t += 0.024) {
             for (const opening of obstacle.getOpenings(t)) {
-              const problem = openingIsClear(obstacle, opening.cx, opening.cy, opening.hx, opening.hy, t);
+              const problem = openingIsClear(
+                obstacle,
+                opening.cx,
+                opening.cy,
+                opening.hx,
+                opening.hy,
+                t,
+                0,
+                opening.shape,
+              );
               expect(problem, `${type} seed ${seed}`).toBe('');
             }
           }
@@ -129,6 +149,7 @@ describe('declared openings are honest', () => {
             tube.bore,
             tube.tCross,
             -tube.sectionZ[k]!,
+            'circle',
           );
           expect(problem, `section ${k}`).toBe('');
         }
@@ -137,9 +158,9 @@ describe('declared openings are honest', () => {
   });
 });
 
-describe('every new archetype is proved and playable', () => {
+describe('every archetype is proved and playable', () => {
   it('proves every committed instance passable from where the player was', () => {
-    for (const type of NEW_TYPES) {
+    for (const type of TYPES) {
       const { generator, factory } = makeGenerator(101);
       generator.setTypeOverride(type);
       let proved = 0;
@@ -157,7 +178,7 @@ describe('every new archetype is proved and playable', () => {
   });
 
   it('is survived end to end by the autopilot, at the slowest and default sensitivity', () => {
-    for (const type of NEW_TYPES) {
+    for (const type of TYPES) {
       for (const sensitivity of [MOVEMENT.SENSITIVITY_MIN, 1]) {
         const game = new Game({ seed: 515, sensitivity });
         game.world.generator.setTypeOverride(type);
@@ -170,7 +191,7 @@ describe('every new archetype is proved and playable', () => {
   });
 
   it('builds the same world from the same seed', () => {
-    for (const type of NEW_TYPES) {
+    for (const type of TYPES) {
       const digest = (): string => {
         const { generator, factory } = makeGenerator(8080);
         generator.setTypeOverride(type);
@@ -190,23 +211,65 @@ describe('every new archetype is proved and playable', () => {
   });
 });
 
-describe('orbit gate', () => {
-  it('meets the planned target exactly at the crossing', () => {
-    for (const obstacle of committed('ORBIT_GATE', 9, 30, 1)) {
-      const opening = obstacle.getOpenings(obstacle.tCross)[0]!;
-      expect(opening.cx).toBeCloseTo(obstacle.plannedX, 9);
-      expect(opening.cy).toBeCloseTo(obstacle.plannedY, 9);
+describe('fan', () => {
+  it('has straight blades: each is one beam lying along its own radius', () => {
+    const counts = new Set<number>();
+    for (const obstacle of committed('FAN', 9, 40, 3)) {
+      const blades = obstacle.parts.filter((part) => part.spins && part.role === 'primary');
+      counts.add(blades.length);
+      blades.forEach((blade, i) => {
+        const angle = (i / blades.length) * Math.PI * 2;
+        expect(blade.ring).toBe(false);
+        expect(blade.rot).toBeCloseTo(angle, 9);
+        // Its centre line passes through the hub, so nothing about it steps.
+        expect(blade.ox * Math.sin(angle) - blade.oy * Math.cos(angle)).toBeCloseTo(0, 9);
+        // And its edge is where a straight edge would be, all the way along.
+        const theta = obstacle.spinPhase + angle;
+        for (const r of [4, 6, 8, 10, 12]) {
+          for (const side of [-1, 1]) {
+            const off = side * (blade.hy + 0.5);
+            const x = Math.cos(theta) * r - Math.sin(theta) * off;
+            const y = Math.sin(theta) * r + Math.cos(theta) * off;
+            const clear = obstacle.distanceToSolid(x, y, 0, 0, 0);
+            expect(clear).toBeLessThanOrEqual(0.5 + 1e-9);
+            if (r >= 6) expect(clear).toBeCloseTo(0.5, 6);
+          }
+        }
+      });
+    }
+    expect(Math.min(...counts)).toBe(3);
+    expect(counts.size).toBeGreaterThan(1);
+  });
+});
+
+describe('round openings', () => {
+  it('are truly round: the clearance is the same at every angle', () => {
+    for (const type of ['RING', 'ROTATING_RING'] as const) {
+      for (const obstacle of committed(type, 12, 10, 2)) {
+        const opening = obstacle.getOpenings(obstacle.tCross)[0]!;
+        for (let k = 0; k < 24; k += 1) {
+          const angle = (k / 24) * Math.PI * 2;
+          const r = opening.hx * 0.8;
+          const clear = obstacle.distanceToSolid(
+            opening.cx + Math.cos(angle) * r,
+            opening.cy + Math.sin(angle) * r,
+            0,
+            obstacle.tCross,
+            0,
+          );
+          expect(clear, type).toBeCloseTo(opening.hx * 0.2, 6);
+        }
+      }
     }
   });
 
-  it('really travels on both axes', () => {
-    let both = 0;
-    for (const obstacle of committed('ORBIT_GATE', 9, 30, 1)) {
-      const a = obstacle.getOpenings(obstacle.tCross - 0.4)[0]!;
-      const b = obstacle.getOpenings(obstacle.tCross)[0]!;
-      if (Math.abs(a.cx - b.cx) > 0.2 && Math.abs(a.cy - b.cy) > 0.2) both += 1;
+  it('hangs the bullseye core on struts that never cross the declared opening', () => {
+    for (const obstacle of committed('BULLSEYE', 12, 30, 2)) {
+      // Solid in the middle, and the band is interrupted opposite the opening.
+      expect(obstacle.distanceToSolid(0, 0, 0, obstacle.tCross, 0)).toBeLessThan(0);
+      const opening = obstacle.getOpenings(obstacle.tCross)[0]!;
+      expect(obstacle.distanceToSolid(-opening.cx, -opening.cy, 0, obstacle.tCross, 0)).toBeLessThan(0);
     }
-    expect(both).toBeGreaterThan(15);
   });
 });
 
@@ -591,8 +654,8 @@ describe('exit regions with slack', () => {
 });
 
 describe('render budget', () => {
-  it('fits every body of every new archetype in one instance buffer', () => {
-    for (const type of NEW_TYPES) {
+  it('fits every body of every archetype in one instance buffer', () => {
+    for (const type of TYPES) {
       for (const seed of [1, 2]) {
         for (const obstacle of committed(type, seed, 30, 3)) {
           const bodies: RenderBody[] = [];

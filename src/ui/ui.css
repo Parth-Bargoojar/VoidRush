@@ -7,8 +7,11 @@
  *
  * Layout breakpoints, all tested:
  *   phone portrait   (max-width: 599px)    pop-ups become bottom sheets
- *   short landscape  (max-height: 520px)   compact, two-column layouts
+ *   short landscape  (max-height: 520px)   compact layouts
  *   tablet / desktop                       centred dialogs
+ * The start screen and its Settings and Credits keep to the left on wide
+ * screens and to the bottom on upright ones, beside the tunnel rather than over
+ * it. CameraController aims the view into the space they leave.
  * Every edge respects the device safe areas (notches, rounded corners, the
  * home indicator), and every hit target is at least 44 px.
  */
@@ -28,14 +31,33 @@
     max(var(--space-6), var(--safe-bottom)) max(var(--space-6), var(--safe-left));
 }
 
+/* Dark behind the text, clear over the tunnel. */
 .screen--menu {
-  /* A dark gradient over the live tunnel, not an opaque wall. */
-  background: radial-gradient(
-    ellipse at center,
-    rgba(8, 10, 15, 0.5) 0%,
-    rgba(8, 10, 15, 0.86) 70%,
-    rgba(8, 10, 15, 0.95) 100%
-  );
+  justify-content: flex-start;
+  padding-left: max(var(--menu-edge), var(--safe-left));
+  background:
+    linear-gradient(
+      90deg,
+      rgba(5, 8, 13, 0.9) 0%,
+      rgba(5, 8, 13, 0.74) 26%,
+      rgba(5, 8, 13, 0.28) 48%,
+      transparent 66%
+    ),
+    linear-gradient(0deg, rgba(5, 8, 13, 0.7) 0%, transparent 22%);
+}
+
+@media (orientation: portrait) {
+  .screen--menu {
+    justify-content: center;
+    padding-left: max(var(--space-6), var(--safe-left));
+    background: linear-gradient(
+      0deg,
+      rgba(5, 8, 13, 0.94) 0%,
+      rgba(5, 8, 13, 0.82) 38%,
+      rgba(5, 8, 13, 0.3) 60%,
+      transparent 78%
+    );
+  }
 }
 
 .screen--overlay {
@@ -73,37 +95,61 @@
  * ------------------------------------------------------------------ */
 
 .title {
-  font-size: clamp(44px, min(14vw, 15vh), 96px);
-  font-weight: 900;
-  line-height: 0.95;
-  letter-spacing: 0.08em;
-  /* Letter spacing trails the last glyph; pull it back so the word centres. */
-  margin: 0 -0.08em 0 0;
-  text-transform: uppercase;
-  color: var(--color-white);
-  text-shadow:
-    0 0 28px rgba(245, 247, 250, 0.3),
-    0 0 72px rgba(56, 207, 255, 0.18);
+  margin: 0;
+  font-size: 0;
+}
+
+.wordmark {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 6px 24px rgba(0, 0, 0, 0.55));
+}
+
+/* The hoop strikes like a lamp: a flicker, then steady. */
+.wordmark__hoop {
+  stroke: #f4fbff;
+  filter: drop-shadow(0 0 5px rgba(120, 214, 255, 0.95))
+    drop-shadow(0 0 18px rgba(56, 170, 255, 0.7));
+  animation: hoop-strike 1100ms linear;
+}
+
+@keyframes hoop-strike {
+  0%,
+  38% {
+    opacity: 0.12;
+  }
+  42% {
+    opacity: 0.9;
+  }
+  47% {
+    opacity: 0.2;
+  }
+  58% {
+    opacity: 0.25;
+  }
+  62%,
+  100% {
+    opacity: 1;
+  }
 }
 
 .subtitle {
-  font-size: clamp(12px, 3.2vw, 15px);
-  font-weight: 600;
-  letter-spacing: 0.5em;
-  margin: var(--space-3) -0.5em 0 0;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
+  margin: var(--space-5) 0 0;
+  font-size: clamp(16px, 1.4vw, 21px);
+  font-weight: 500;
+  line-height: 1.2;
+  color: #c6d2e0;
 }
 
 .section-title {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  font-size: 11px;
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
+  color: var(--color-text-primary);
   margin: 0 0 var(--space-3);
 }
 
@@ -111,7 +157,7 @@
   content: '';
   flex: 1;
   height: 1px;
-  background: var(--color-border);
+  background: var(--color-line);
 }
 
 .body-text {
@@ -197,22 +243,28 @@ kbd {
   height: 50px;
   min-width: 140px;
   padding: 0 var(--space-6);
-  background: var(--color-white);
-  color: var(--color-bg);
+  background: var(--color-action);
+  color: #14100a;
   border: none;
-  box-shadow: 0 0 0 rgba(255, 255, 255, 0);
 }
 
 .button--primary:active:not(:disabled) {
-  background: #e5e7eb;
+  background: #f0c02c;
 }
 
 .button--play {
+  justify-content: space-between;
   width: 100%;
-  height: 58px;
-  font-size: 18px;
-  letter-spacing: 0.14em;
-  box-shadow: 0 0 32px rgba(255, 255, 255, 0.18);
+  height: 72px;
+  padding: 0 var(--space-6);
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  box-shadow: 0 10px 40px rgba(255, 196, 40, 0.22);
+}
+
+.button--play svg {
+  transition: transform var(--duration-fast) var(--ease-default);
 }
 
 .button--secondary {
@@ -249,8 +301,10 @@ kbd {
 
 @media (hover: hover) and (pointer: fine) {
   .button--primary:hover:not(:disabled) {
-    background: #e5e7eb;
-    box-shadow: 0 0 24px rgba(255, 255, 255, 0.22);
+    background: var(--color-action-hover);
+  }
+  .button--play:hover svg {
+    transform: translateX(5px);
   }
   .button--secondary:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.07);
@@ -278,94 +332,181 @@ kbd {
  * ------------------------------------------------------------------ */
 
 .menu {
-  display: grid;
-  grid-template-areas:
-    'brand'
-    'actions'
-    'stats'
-    'hint';
-  justify-items: center;
-  gap: var(--space-8);
-  width: 100%;
-  max-width: 420px;
-  text-align: center;
-  animation: rise-in var(--duration-slow) var(--ease-default);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: clamp(28px, 5vh, 52px);
+  width: min(46vw, 740px);
+  /* Balances the footer, so the group sits in the optical middle. */
+  padding-bottom: var(--space-10);
+  animation: menu-in var(--duration-slow) var(--ease-default);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .menu__brand {
-  grid-area: brand;
+  width: 100%;
+}
+
+.menu__actions {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 380px;
+}
+
+/* Settings, Credits and Install: quiet rows under the one loud button. */
+.menu-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 56px;
+  padding: 0 var(--space-6);
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  color: #dbe4ee;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--color-line);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    color var(--duration-fast) var(--ease-default),
+    background-color var(--duration-fast) var(--ease-default),
+    padding var(--duration-fast) var(--ease-default);
+}
+
+.menu-link svg {
+  color: #8c9bad;
+  transition: color var(--duration-fast) var(--ease-default);
+}
+
+.menu-link:active {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+body[data-input='gamepad'] .menu-link:focus {
+  color: var(--color-white);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .menu-link:hover {
+    padding-left: var(--space-8);
+    color: var(--color-white);
+    background: linear-gradient(90deg, rgba(56, 207, 255, 0.18), transparent);
+  }
+  .menu-link:hover svg {
+    color: var(--color-info);
+  }
+}
+
+.menu__stats {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-10);
+  margin: 0;
+}
+
+.menu__stats dt {
+  font-size: 14px;
+  font-weight: 500;
+  color: #9fadbd;
+}
+
+.menu__stats dd {
+  margin: var(--space-1) 0 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+
+.menu__stats .menu__best dd {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.menu__footer {
+  position: absolute;
+  left: max(var(--menu-edge), var(--safe-left));
+  right: max(var(--menu-edge), var(--safe-right));
+  bottom: max(var(--space-6), var(--safe-bottom));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  font-size: 14px;
+  font-weight: 500;
+  color: #b3bfcd;
+}
+
+.menu__hint,
+.menu__creator {
+  margin: 0;
 }
 
 .menu__creator {
-  font-size: clamp(10px, 2.5vw, 12px);
-  font-weight: 500;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-  margin: var(--space-2) -0.16em 0 0;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
 }
 
 .menu__creator-name {
   color: var(--color-text-primary);
   font-weight: 700;
-  letter-spacing: 0.18em;
-}
-
-.menu__actions {
-  grid-area: actions;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  width: 100%;
-  max-width: 360px;
-}
-
-.menu__stats {
-  grid-area: stats;
-  display: flex;
-  justify-content: center;
-  margin: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: rgba(16, 20, 27, 0.6);
-}
-
-.menu__stats > div {
-  padding: var(--space-2) var(--space-5);
-}
-
-.menu__stats > div + div {
-  border-left: 1px solid var(--color-border);
-}
-
-.menu__stats dt {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-
-.menu__stats dd {
-  margin: 2px 0 0;
-  font-size: 18px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
-}
-
-.menu__hint {
-  grid-area: hint;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
 }
 
 .menu__note {
   display: block;
   margin-top: var(--space-2);
-  letter-spacing: 0.06em;
-  text-transform: none;
   color: var(--color-warning);
+}
+
+/* Upright: the tunnel above, the menu below it within reach of a thumb. */
+@media (orientation: portrait) {
+  .screen--main {
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: var(--space-6);
+  }
+
+  .menu {
+    align-items: center;
+    width: 100%;
+    max-width: 520px;
+    padding-bottom: 0;
+    text-align: center;
+    animation-name: rise-in;
+  }
+
+  .menu__actions {
+    max-width: none;
+  }
+
+  .menu__footer {
+    position: static;
+    flex-direction: column;
+    gap: var(--space-2);
+    text-align: center;
+  }
+
+  /* The update notice sits along the bottom edge; the menu makes room. */
+  body:has(.pwa-banner) .screen--main {
+    padding-bottom: calc(var(--safe-bottom) + 150px);
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -419,34 +560,21 @@ kbd {
  * ------------------------------------------------------------------ */
 
 .modal {
+  --panel: #0c1119;
   position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
   max-height: min(calc(100vh - 48px), 820px);
   max-height: min(calc(100dvh - 48px), 820px);
-  background: linear-gradient(180deg, rgba(24, 29, 38, 0.97) 0%, rgba(13, 16, 22, 0.98) 100%);
-  border: 1px solid var(--color-border);
+  background: var(--panel);
+  border: 1px solid var(--color-line);
   border-radius: var(--radius-lg);
   box-shadow:
     var(--shadow-lg),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
+    0 0 0 1px rgba(0, 0, 0, 0.4);
   overflow: hidden;
   animation: modal-in var(--duration-standard) var(--ease-default);
-}
-
-/* A hairline of accent light along the top edge. */
-.modal::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 12%;
-  right: 12%;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--color-info), transparent);
-  opacity: 0.7;
 }
 
 .modal--sm {
@@ -489,20 +617,18 @@ kbd {
 }
 
 .modal__eyebrow {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--color-info);
+  order: 1;
+  font-size: 14px;
+  font-weight: 500;
+  color: #9fadbd;
 }
 
 .modal__title {
   margin: 0;
-  font-size: 32px;
+  font-size: 34px;
   font-weight: 800;
   line-height: 1;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  letter-spacing: -0.01em;
   color: var(--color-white);
 }
 
@@ -539,8 +665,7 @@ kbd {
 .modal__footer {
   flex-shrink: 0;
   padding: var(--space-4) var(--space-6);
-  border-top: 1px solid var(--color-border);
-  background: rgba(8, 10, 15, 0.55);
+  border-top: 1px solid var(--color-line);
 }
 
 .modal__actions {
@@ -649,11 +774,9 @@ kbd {
 }
 
 .stat__label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
+  font-size: 14px;
+  font-weight: 500;
+  color: #9fadbd;
 }
 
 .stat__value {
@@ -704,6 +827,13 @@ kbd {
  * Settings
  * ------------------------------------------------------------------ */
 
+/* One height for every tab, so switching never moves the buttons. */
+@media (min-width: 600px) and (min-height: 521px) {
+  .modal--settings {
+    height: min(calc(100dvh - 48px), 730px);
+  }
+}
+
 /* Keep focused controls clear of the sticky tab bar when focus scrolls the
    panel up (keyboard Shift+Tab, controller D-pad). Tab bar height + margin. */
 .modal--settings .modal__body {
@@ -716,13 +846,10 @@ kbd {
   z-index: 1;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-1);
-  padding: var(--space-1);
-  margin-bottom: var(--space-5);
-  background: #12161e;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: 0 8px 12px -4px rgba(13, 16, 22, 0.95);
+  margin-bottom: var(--space-6);
+  background: var(--panel);
+  border-bottom: 1px solid var(--color-line);
+  box-shadow: 0 10px 12px -6px var(--panel);
 }
 
 .tabs__tab {
@@ -730,33 +857,36 @@ kbd {
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  height: 44px;
+  height: 48px;
   padding: 0 var(--space-2);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
+  color: #9fadbd;
   background: transparent;
   border: none;
-  border-radius: var(--radius-sm);
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
   cursor: pointer;
   touch-action: manipulation;
   transition:
-    background-color var(--duration-fast) var(--ease-default),
+    border-color var(--duration-fast) var(--ease-default),
     color var(--duration-fast) var(--ease-default);
 }
 
 .tabs__tab[aria-selected='true'] {
-  background: var(--color-white);
-  color: var(--color-bg);
+  color: var(--color-white);
+  border-bottom-color: var(--color-info);
+}
+
+.tabs__tab[aria-selected='true'] svg {
+  color: var(--color-info);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .tabs__tab:hover:not([aria-selected='true']) {
     color: var(--color-text-primary);
-    background: rgba(255, 255, 255, 0.05);
+    border-bottom-color: var(--color-border-strong);
   }
 }
 
@@ -776,7 +906,7 @@ kbd {
 }
 
 .settings-section + .settings-section {
-  margin-top: var(--space-6);
+  margin-top: var(--space-8);
 }
 
 .field {
@@ -798,28 +928,61 @@ kbd {
 }
 
 .field__label {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--color-text-primary);
 }
 
 .field__value {
   min-width: 52px;
-  padding: 2px var(--space-2);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
-  text-align: center;
+  text-align: right;
   color: var(--color-text-primary);
   font-variant-numeric: tabular-nums;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: var(--radius-sm);
 }
 
 .field__hint {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
-  color: var(--color-text-muted);
+  color: #9fadbd;
+}
+
+/* Wide panels read as a table: name, control, value. */
+@media (min-width: 600px) {
+  .field--slider,
+  .field--choice {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space-5);
+    row-gap: 0;
+  }
+
+  .field--slider {
+    grid-template-columns: 150px minmax(0, 1fr) 60px;
+  }
+
+  .field--slider .field__header {
+    display: contents;
+  }
+
+  .field--slider .field__value {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .field--slider input {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .field--slider .field__hint,
+  .field--choice .field__hint {
+    grid-column: 2 / -1;
+    margin-top: var(--space-1);
+  }
 }
 
 /* Range: a 32 px tall hit area around a 6 px track, filled to the value. */
@@ -845,9 +1008,8 @@ input[type='range']::-webkit-slider-runnable-track {
   border-radius: var(--radius-full);
   background: linear-gradient(
     90deg,
-    var(--color-info) 0%,
-    var(--color-white) var(--fill),
-    var(--color-border) var(--fill)
+    var(--color-info) var(--fill),
+    rgba(190, 212, 240, 0.2) var(--fill)
   );
 }
 
@@ -882,7 +1044,7 @@ input[type='range']::-moz-range-track {
 
 input[type='range']::-moz-range-progress {
   height: 6px;
-  background: linear-gradient(90deg, var(--color-info), var(--color-white));
+  background: var(--color-info);
   border-radius: var(--radius-full);
 }
 
@@ -906,9 +1068,8 @@ body[data-input='gamepad'] input[type='range']:focus::-moz-range-thumb {
   display: flex;
   gap: var(--space-1);
   padding: 3px;
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: rgba(0, 0, 0, 0.2);
+  background: rgba(190, 212, 240, 0.08);
 }
 
 .segmented__option {
@@ -917,10 +1078,9 @@ body[data-input='gamepad'] input[type='range']:focus::-moz-range-thumb {
   height: 40px;
   padding: 0 var(--space-2);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   color: var(--color-text-secondary);
   background: transparent;
   border: none;
@@ -933,8 +1093,9 @@ body[data-input='gamepad'] input[type='range']:focus::-moz-range-thumb {
 }
 
 .segmented__option[aria-pressed='true'] {
-  background: var(--color-white);
-  color: var(--color-bg);
+  background: rgba(56, 207, 255, 0.22);
+  box-shadow: inset 0 0 0 1px var(--color-info);
+  color: var(--color-white);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -987,7 +1148,7 @@ body[data-input='gamepad'] input[type='range']:focus::-moz-range-thumb {
 }
 
 .toggle[aria-checked='true'] .switch {
-  background: var(--color-success);
+  background: #1593c4;
 }
 
 .toggle[aria-checked='true'] .switch__thumb {
@@ -1031,68 +1192,61 @@ body[data-input='gamepad'] input[type='range']:focus::-moz-range-thumb {
  * Credits
  * ------------------------------------------------------------------ */
 
-.credits-list {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-2);
-  margin: 0 0 var(--space-5);
+.credits-lead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+}
+
+.credits-lead__role {
+  font-size: 14px;
+  color: #9fadbd;
+}
+
+.credits-lead__name {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.tracks {
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.credit {
+.tracks li {
   display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.025);
-  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
 }
 
-.credit__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-md);
-  background: rgba(56, 207, 255, 0.1);
-  color: var(--color-info);
+.tracks__name {
+  font-size: 15px;
+  font-weight: 700;
 }
 
-.credit__text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.credit__role {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-
-.credit__name {
+.tracks__tempo {
   font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  color: #9fadbd;
+}
+
+.built-with {
+  margin: 0 0 var(--space-6);
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
 }
 
 .tip {
   margin: 0;
-  padding: var(--space-3) var(--space-4);
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--color-text-secondary);
-  border-left: 2px solid var(--color-info);
-  background: rgba(56, 207, 255, 0.06);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #9fadbd;
 }
 
 code {
@@ -1445,117 +1599,130 @@ code {
 }
 
 /* ------------------------------------------------------------------ *
- * Rotate hint: phones and tablets held upright
- *
- * A small card, not a wall: portrait still plays.
+ * Rotate screen: phones and tablets held upright
  * ------------------------------------------------------------------ */
 
-.rotate-hint {
+.rotate-gate {
   position: fixed;
-  left: 50%;
-  bottom: calc(max(var(--space-4), var(--safe-bottom)) + var(--space-2));
+  inset: 0;
   z-index: var(--z-gate);
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
-  width: min(420px, calc(100% - 2 * max(var(--space-4), var(--safe-left), var(--safe-right))));
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-  background: rgba(16, 20, 27, 0.94);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-  transform: translateX(-50%);
-  animation: rotate-hint-in var(--duration-medium) var(--ease-default);
+  justify-content: center;
+  gap: clamp(20px, 4vh, 40px);
+  padding: max(var(--space-6), var(--safe-top)) max(var(--space-6), var(--safe-right))
+    max(var(--space-6), var(--safe-bottom)) max(var(--space-6), var(--safe-left));
+  text-align: center;
+  background: linear-gradient(
+    0deg,
+    rgba(5, 8, 13, 0.97) 0%,
+    rgba(5, 8, 13, 0.9) 55%,
+    rgba(5, 8, 13, 0.62) 100%
+  );
+  animation: results-in var(--duration-standard) var(--ease-default);
 }
 
-@keyframes rotate-hint-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(-50%);
-  }
+.rotate-gate__logo {
+  width: min(62vw, 340px);
 }
 
-.rotate-hint__device {
+/* A phone, drawn from its outline and one of the tunnel's hoops. */
+.rotate-gate__device {
+  --w: 92px;
+  --h: 184px;
   display: flex;
-  flex-shrink: 0;
-  color: var(--color-white);
-  animation: rotate-hint 2.4s var(--ease-default) infinite;
+  width: var(--w);
+  height: var(--h);
+  /* Room to turn without touching the text. */
+  margin: 0 calc((var(--h) - var(--w)) / 2);
+  padding: 7px;
+  border: 3px solid #eef3f8;
+  border-radius: 18px;
+  background: #0c1119;
+  box-shadow: 0 0 40px rgba(56, 170, 255, 0.28);
+  animation: rotate-device 3.2s var(--ease-default) infinite;
 }
 
-/* Upright, a quarter turn to landscape, a beat to read it, then back. */
-@keyframes rotate-hint {
+.rotate-gate__device--tablet {
+  --w: 140px;
+  --h: 196px;
+}
+
+.rotate-gate__screen {
+  flex: 1;
+  border-radius: 9px;
+  background:
+    radial-gradient(
+      circle,
+      #04070c 0 7px,
+      #7fd8ff 8px 9px,
+      transparent 11px 17px,
+      #a9e6ff 18px 20px,
+      transparent 23px 33px,
+      #f4fbff 34px 38px,
+      rgba(56, 170, 255, 0.35) 40px,
+      transparent 54px
+    ),
+    #14243a;
+}
+
+/* Upright, a quarter turn, a beat to read it, then back. */
+@keyframes rotate-device {
   0%,
-  15% {
-    transform: rotate(0deg);
+  14% {
+    transform: none;
   }
-  45%,
-  80% {
+  44%,
+  84% {
     transform: rotate(-90deg);
   }
   100% {
-    transform: rotate(0deg);
-  }
-}
-
-.rotate-hint__text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.rotate-hint__title {
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-text-primary);
-}
-
-.rotate-hint__body {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-
-.rotate-hint__action {
-  height: 44px;
-  padding: 0 var(--space-3);
-  font-size: 12px;
-}
-
-.rotate-hint__close {
-  flex-shrink: 0;
-  background: transparent;
-  border-color: transparent;
-}
-
-/* Narrow screens: the Landscape button drops to its own row so the text
-   never has to wrap. */
-@media (max-width: 440px) {
-  .rotate-hint {
-    flex-wrap: wrap;
-    padding-bottom: var(--space-3);
-  }
-  .rotate-hint__action {
-    order: 3;
-    flex: 1 0 100%;
-    margin-right: var(--space-2);
+    transform: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rotate-hint__device {
+  .rotate-gate__device {
     animation: none;
     transform: rotate(-90deg);
   }
+}
+
+.rotate-gate__text {
+  max-width: 400px;
+}
+
+.rotate-gate__title {
+  margin: 0;
+  font-size: clamp(26px, 7.4vw, 38px);
+  font-weight: 800;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.rotate-gate__body {
+  margin: var(--space-3) 0 0;
+  font-size: 17px;
+  line-height: 1.45;
+  text-wrap: balance;
+  color: #c6d2e0;
+}
+
+.rotate-gate__action {
+  width: 100%;
+  max-width: 340px;
+  height: 58px;
+  font-size: 17px;
+}
+
+.rotate-gate__help {
+  max-width: 320px;
+  text-wrap: balance;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #9fadbd;
 }
 
 /* ------------------------------------------------------------------ *
@@ -1758,6 +1925,8 @@ code {
 
   /* The grab handle that says "this is a sheet". */
   .modal::before {
+    content: '';
+    position: absolute;
     top: 8px;
     left: calc(50% - 20px);
     right: auto;
@@ -1789,13 +1958,7 @@ code {
     padding-bottom: max(var(--space-5), calc(var(--safe-bottom) + var(--space-3)));
   }
 
-  .credits-list {
-    grid-template-columns: 1fr;
-  }
-
   .tabs__tab {
-    font-size: 11px;
-    letter-spacing: 0.08em;
     gap: 6px;
   }
 
@@ -1803,8 +1966,20 @@ code {
     gap: var(--space-6);
   }
 
-  .menu__stats > div {
-    padding: var(--space-2) var(--space-4);
+  .button--play {
+    height: 64px;
+  }
+
+  .menu__stats {
+    gap: var(--space-8);
+  }
+
+  .menu__stats dd {
+    font-size: 20px;
+  }
+
+  .menu__stats .menu__best dd {
+    font-size: 30px;
   }
 
   .hud__value {
@@ -1858,6 +2033,23 @@ code {
     letter-spacing: 0.04em;
   }
   .tabs__tab svg {
+    display: none;
+  }
+}
+
+/* Small upright phones: the buttons come first. */
+@media (orientation: portrait) and (max-height: 700px) {
+  .screen--main,
+  .menu {
+    gap: var(--space-4);
+  }
+
+  .menu-link {
+    height: 48px;
+  }
+
+  .subtitle,
+  body:has(.pwa-banner) .menu__stats {
     display: none;
   }
 }
@@ -1971,16 +2163,20 @@ code {
     font-size: 18px;
   }
 
-  /* The main menu splits into brand on the left, actions on the right. */
+  /* Everything on the start screen still fits beside the tunnel. */
+  .screen--menu {
+    padding-left: max(var(--menu-edge), var(--safe-left));
+  }
+
   .menu {
-    grid-template-areas:
-      'brand actions'
-      'stats actions'
-      'hint hint';
-    grid-template-columns: 1fr 1fr;
-    align-items: center;
-    gap: var(--space-4) var(--space-8);
-    max-width: 760px;
+    gap: var(--space-3);
+    width: min(48vw, 420px);
+    padding-bottom: var(--space-8);
+  }
+
+  .subtitle {
+    margin-top: var(--space-2);
+    font-size: 14px;
   }
 
   .menu__actions {
@@ -1989,6 +2185,32 @@ code {
 
   .button--play {
     height: 52px;
+    font-size: 20px;
+  }
+
+  .menu-link {
+    height: 44px;
+    padding: 0 var(--space-5);
+    font-size: 16px;
+  }
+
+  .menu__stats {
+    gap: var(--space-6);
+  }
+
+  .menu__stats dt {
+    font-size: 12px;
+  }
+
+  .menu__stats dd,
+  .menu__stats .menu__best dd {
+    margin-top: 2px;
+    font-size: 18px;
+  }
+
+  .menu__footer {
+    bottom: max(var(--space-3), var(--safe-bottom));
+    font-size: 12px;
   }
 
   .hud__events {
@@ -1996,15 +2218,10 @@ code {
   }
 }
 
-@media (max-height: 520px) and (max-width: 599px) {
-  .menu {
-    grid-template-areas:
-      'brand'
-      'actions'
-      'hint';
-    grid-template-columns: 1fr;
-  }
-  .menu__stats {
+@media (max-height: 520px) and (max-width: 599px),
+  (max-height: 340px) {
+  .menu__stats,
+  .subtitle {
     display: none;
   }
 }
@@ -2012,11 +2229,6 @@ code {
 /* ------------------------------------------------------------------ *
  * PWA: install action and update notice (src/pwa)
  * ------------------------------------------------------------------ */
-
-.pwa-install {
-  align-self: center;
-  gap: var(--space-2);
-}
 
 .pwa-steps {
   display: grid;

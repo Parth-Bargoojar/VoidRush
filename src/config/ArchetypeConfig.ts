@@ -1,10 +1,9 @@
 /**
  * VOIDRUSH — tuning for the second wave of obstacle archetypes.
  *
- * Orbit Gate, Feint Gate, Split Gate, Iris, Pendulum and Serpent each test a
- * skill the first ten archetypes did not: two-axis tracking, not committing
- * early, risk versus reward, size timing, reading a swing, and steering inside
- * a body.
+ * Feint Gate, Split Gate, Iris, Pendulum and Serpent each test a skill the
+ * others do not: not committing early, risk versus reward, size timing, reading
+ * a swing, and steering inside a body.
  *
  * Every value here is bounded by the same fairness rules as the rest of the
  * game: openings are proven by the reachability validator, motion is a closed
@@ -31,22 +30,6 @@ export const LARGEST_REQUIRED_OPENING = Math.max(
 );
 
 /**
- * Orbit Gate: a gate whose opening travels round a circle instead of sliding
- * on one axis, so the player tracks it on both axes at once.
- */
-export const ORBIT = frozen({
-  /** Orbit radius across the difficulty range. */
-  RADIUS_START: 2,
-  RADIUS_END: 4.5,
-  /**
-   * The opening crosses at the orbit point facing the target's own bearing,
-   * jittered by up to this angle. Facing outward keeps the orbit centre near
-   * the middle of the tunnel, so the opening never wanders into the walls.
-   */
-  BEARING_JITTER: Math.PI / 4,
-});
-
-/**
  * Feint Gate: two identical-looking holes. A shutter slides over the decoy
  * well before the player arrives, always early enough that a player who
  * committed to it can still reach the real one.
@@ -62,8 +45,8 @@ export const FEINT = frozen({
   CLOSE_SECONDS: 0.4,
   /** Time allowed to notice the shutter before the player starts moving. */
   REACTION_SECONDS: 0.35,
-  /** The shutter sits this fraction proud of the slab so faces never z-fight. */
-  DEPTH_FACTOR: 1.06,
+  /** The shutter slides in front of the slab and all of its trim. */
+  DEPTH_FACTOR: 1.26,
 });
 
 /**
@@ -96,11 +79,13 @@ export const IRIS = frozen({
   /** Leaf edges move this much faster than a moving gate's opening would. */
   EDGE_SPEED_FACTOR: 1.3,
   /** Width of the emissive strip along each leaf's inner edge. */
-  LEAF_EDGE: 0.6,
+  LEAF_EDGE: 0.4,
   /** Fraction of the safe phase window actually used, so no crossing sits on the limit. */
   PHASE_USE: 0.8,
-  /** Depth factors for the four leaves, so overlapping leaves never z-fight. */
-  LEAF_DEPTH_FACTORS: Object.freeze([1, 1.02, 1.04, 1.06]),
+  /** Width of the hazard band behind that strip. */
+  LEAF_BAND: 1.1,
+  /** Depth factors for the four leaves: each slides in front of the last. */
+  LEAF_DEPTH_FACTORS: Object.freeze([1, 1.07, 1.14, 1.21]),
 });
 
 /**
@@ -132,14 +117,14 @@ export const PENDULUM = frozen({
   SWING_MARGIN: 0.25,
   /** Fraction of the safe phase window actually used. */
   PHASE_USE: 0.8,
-  /** Depth factor for the swinging body, so it never z-fights the frame. */
-  DEPTH_FACTOR: 1.06,
+  /** The pendulum swings in front of the frame and all of its trim. */
+  DEPTH_FACTOR: 1.24,
 });
 
 /**
  * Serpent: a long block with a bore that drifts sideways along its length. The
- * player has to slide with it while inside. Each section is a full slab, so the
- * block reaches the widest tunnel wall like every other body.
+ * player has to slide with it while inside. Each section is a full plate, so
+ * the block reaches the widest tunnel wall like every other body.
  *
  * The tube is sized by what the drift must achieve, not by a fixed length: the
  * bore drifts further than any straight line through both its mouth and its
@@ -155,7 +140,7 @@ export const SERPENT = frozen({
   ENTRY_STRAIGHT: 2,
   EXIT_STRAIGHT: 2,
   /**
-   * Bore half-extent across the difficulty range: roomy enough to steer in
+   * Bore radius across the difficulty range: roomy enough to steer in
    * without scraping, with the drift still asking for real tracking.
    */
   BORE_START: 3.3,
@@ -171,8 +156,8 @@ export const SERPENT = frozen({
    */
   DRIFT_SPEED_START: 5,
   DRIFT_SPEED_END: 6.5,
-  /** Every this-many sections the bore gets an emissive rib. */
-  RIB_EVERY: 2,
+  /** Every this-many sections the bore gets a glowing rib. */
+  RIB_EVERY: 3,
   /**
    * The proof flies a reference pilot through the bore using digital input
    * only, the strictest control scheme. It aims this far ahead in time…

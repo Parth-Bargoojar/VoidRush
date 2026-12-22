@@ -27,6 +27,10 @@
   --color-warning: #ffd447;
   --color-error: #ff3d4f;
   --color-info: #38cfff;
+  /* Yellow is for the one thing to do next; blue shows what is selected. */
+  --color-action: #ffd447;
+  --color-action-hover: #ffe07a;
+  --color-line: rgba(190, 212, 240, 0.14);
 
   /* Spacing, on a 4px base */
   --space-1: 4px;
@@ -76,6 +80,8 @@
   --font-sans: Inter, 'Segoe UI', Roboto, Arial, Helvetica, sans-serif;
   --hud-margin: var(--space-8);
   --hud-top: var(--space-6);
+  /* Distance from the screen edge to the start screen and its panels. */
+  --menu-edge: clamp(32px, 5.5vw, 112px);
 
   /* Notches, rounded corners and the home indicator. Zero on desktop. */
   --safe-top: env(safe-area-inset-top, 0px);

@@ -23,6 +23,19 @@ const PORTRAIT_FOV_EXPONENT = 0.5;
 const PORTRAIT_FOV_CAP = 110;
 const DEG_TO_RAD = Math.PI / 180;
 
+/**
+ * Behind the start screen the view is framed off-centre: the tunnel recedes to
+ * the right of the menu, or above it on an upright phone. Fractions of the
+ * screen. ui.css lays the menu out in the space this leaves free.
+ */
+const MENU_SHIFT_X = 0.2;
+const MENU_SHIFT_Y = 0.27;
+/** How quickly the view swings to centre as a run begins, and back again. */
+const MENU_FRAME_TAU = 0.16;
+/** How far the pointer, and a slow idle drift, move the camera, in units. */
+const MENU_SWAY = 1.1;
+const MENU_SWAY_TAU = 0.5;
+
 /** The vertical FOV that gives a portrait viewport a usable horizontal view. */
 export function aspectCorrectedFov(fov: number, aspect: number): number {
   if (!(aspect > 0) || aspect >= 1) return fov;
@@ -43,7 +56,18 @@ export class CameraController {
   private baseFov = CAMERA.FOV_BASE;
   private aspect = 16 / 9;
 
-  constructor(camera: PerspectiveCamera) {
+  /** 1 when framed for the start screen, 0 in flight. */
+  private framing = 1;
+  private pointerX = 0;
+  private pointerY = 0;
+  private swayX = 0;
+  private swayY = 0;
+  private driftClock = 0;
+
+  constructor(
+    camera: PerspectiveCamera,
+    private readonly reducedMotion = false,
+  ) {
     this.camera = camera;
     this.fov = CAMERA.FOV_BASE;
   }
@@ -64,6 +88,43 @@ export class CameraController {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Where the pointer is, each axis in [-1, 1], +Y up. Only menus use it. */
+  setPointer(x: number, y: number): void {
+    this.pointerX = clamp(x, -1, 1);
+    this.pointerY = clamp(y, -1, 1);
+  }
+
+  /**
+   * Eases between the start screen's off-centre view and the straight-ahead
+   * view of a run. In flight this settles to exactly the plain projection.
+   */
+  private updateFraming(menu: boolean, dt: number): void {
+    const target = menu ? 1 : 0;
+    this.framing = this.reducedMotion ? target : damp(this.framing, target, MENU_FRAME_TAU, dt);
+    if (Math.abs(this.framing - target) < 1e-3) this.framing = target;
+
+    if (this.framing === 0) {
+      this.swayX = 0;
+      this.swayY = 0;
+      if (this.camera.view?.enabled) this.camera.clearViewOffset();
+      return;
+    }
+
+    if (menu && !this.reducedMotion) {
+      this.driftClock += dt;
+      const driftX = Math.sin(this.driftClock * 0.23) * 0.35;
+      const driftY = Math.sin(this.driftClock * 0.31) * 0.25;
+      this.swayX = damp(this.swayX, this.pointerX * 0.65 + driftX, MENU_SWAY_TAU, dt);
+      this.swayY = damp(this.swayY, this.pointerY * 0.65 + driftY, MENU_SWAY_TAU, dt);
+    }
+
+    const upright = this.aspect < 1;
+    const x = upright ? 0 : -MENU_SHIFT_X * this.framing;
+    const y = upright ? MENU_SHIFT_Y * this.framing : 0;
+    // Sizes are relative, but three.js takes the camera's aspect from them.
+    this.camera.setViewOffset(this.aspect, 1, x * this.aspect, y, this.aspect, 1);
+  }
+
   /** Adds an impulse. Shake is only ever triggered by events, never sustained. */
   addShake(amount: number): void {
     this.shake = Math.min(1, this.shake + amount * this.shakeScale);
@@ -82,7 +143,8 @@ export class CameraController {
    * per rendered frame rather than per simulation step, because it is purely
    * visual.
    */
-  update(player: Player, speed: number, dt: number): void {
+  update(player: Player, speed: number, dt: number, menu = false): void {
+    this.updateFraming(menu, dt);
     this.lagX = damp(this.lagX, player.x, CAMERA.POSITION_LAG_TAU, dt);
     this.lagY = damp(this.lagY, player.y, CAMERA.POSITION_LAG_TAU, dt);
 
@@ -103,8 +165,8 @@ export class CameraController {
     const jitter = this.shake * this.shake * CAMERA.SHAKE_AMPLITUDE;
 
     this.camera.position.set(
-      this.lagX + (this.noise() - 0.5) * jitter,
-      this.lagY + (this.noise() - 0.5) * jitter,
+      this.lagX + (this.noise() - 0.5) * jitter + this.swayX * MENU_SWAY * this.framing,
+      this.lagY + (this.noise() - 0.5) * jitter + this.swayY * MENU_SWAY * this.framing,
       0,
     );
     this.camera.rotation.set(0, 0, this.roll + (this.noise() - 0.5) * jitter * 0.02);

@@ -1,252 +1,456 @@
 /**
- * VOIDRUSH — shared materials.
+ * VOIDRUSH — the surface shaders.
  *
- * Three materials cover the whole game. They are shared across every mesh, so
- * a run never creates a material at play time.
+ * Every material shares the lighting model in Shading.ts and the baked detail
+ * in SurfaceTextures.ts; what differs is where vertices go and what a surface
+ * is made of. Colours come from uniforms, so a palette cross-fade costs nothing
+ * and never rebuilds a mesh.
  *
- *  - Tunnel blocks are lit, matte and slightly rough, so the voxel walls read
- *    as architecture and give the tunnel depth.
- *  - Tunnel accents and obstacles are unlit: at full brightness they cross the
- *    bloom threshold and glow, which is what makes obstacles pop out of the
- *    environment at speed instead of being shaded into it.
- *
- * Accents and obstacles share one procedural edge texture: a full-brightness
- * rim around a slightly darker face. Instance colour multiplies it, so the rim
- * becomes a saturated neon outline that blooms while the face stays solid.
- * Obstacles also get a cheap normal-based face shade, since being unlit they
- * would otherwise render every face identically and lose their 3D shape.
- *
- * Both tunnel materials breathe: a few lines in the vertex shader push every
- * wall block outward along its own radius by `breathOffset`, so the tube
- * swells and settles with no per-frame work on the CPU beyond three uniforms.
+ * An obstacle part's role picks its finish:
+ *   primary   painted armour, worn to bare metal at the edges
+ *   secondary dark machined steel
+ *   hazard    diagonal warning stripes
+ *   accent    glowing edge of an opening
+ *   bonus     glowing edge of the harder, better-paid opening
  */
 
-import {
-  ClampToEdgeWrapping,
-  DataTexture,
-  LinearFilter,
-  LinearMipmapLinearFilter,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  RGBAFormat,
-  UnsignedByteType,
-  type WebGLProgramParametersWithUniforms,
-} from 'three';
+import { AdditiveBlending, DoubleSide, ShaderMaterial, type IUniform } from 'three';
+import { WORLD } from '../config/GameConfig';
 import { TUNNEL } from '../config/TunnelConfig';
 import { VISUAL } from '../config/VisualConfig';
+import type { PartRole } from '../types';
+import { HULL_PART, HULL_TILE } from './Geometries';
+import { FRAGMENT_COMMON, SHARED_UNIFORMS, VERTEX_COMMON, glslFloat } from './Shading';
+import { PANEL_TILE } from './SurfaceTextures';
 
-export interface MaterialSet {
-  readonly tunnel: MeshStandardMaterial;
-  readonly tunnelAccent: MeshBasicMaterial;
-  readonly obstacle: MeshBasicMaterial;
-}
+const SHARED = SHARED_UNIFORMS as unknown as Record<string, IUniform>;
+const TILE = glslFloat(PANEL_TILE);
 
-const EDGE_TEXTURE_SIZE = 128;
-/** Full-brightness rim width, in texels. */
-const EDGE_RIM = 7;
-/** Texels over which the rim fades into the face. */
-const EDGE_FALLOFF = 5;
-/** Distance from the edge of the inner bezel line, in texels. */
-const EDGE_BEZEL = 17;
-/** Spacing of the faint grid across the face, in texels. */
-const EDGE_GRID = 32;
+/** Role numbers as the obstacle shader reads them. */
+export const ROLE_INDEX: Readonly<Record<PartRole, number>> = Object.freeze({
+  primary: 0,
+  secondary: 1,
+  hazard: 2,
+  accent: 3,
+  bonus: 4,
+});
 
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-}
-
-/** Antialiased line of roughly one and a half texels centred on `distance` 0. */
-function line(distance: number): number {
-  return 1 - smoothstep(0.25, 1.25, Math.abs(distance));
-}
+/* ------------------------------------------------------------------ *
+ * Obstacles
+ * ------------------------------------------------------------------ */
 
 /**
- * Builds the voxel edge texture: a white rim with a soft inner falloff, an
- * inset bezel line and a faint grid, over a face at OBSTACLE_FACE_INTERIOR.
- * Nothing is darker than that interior, which is the value the contrast test
- * holds the obstacle palette to. The data is linear (no colour space), so the
- * factors multiply the instance colour exactly.
+ * Instance attributes: iOffset (part centre), iSize (box half-extents, or ring
+ * outer radius, inner radius, half-depth) and iLook (cos, sin of the part's
+ * own rotation, role, seed).
  */
-export function createVoxelEdgeTexture(): DataTexture {
-  const size = EDGE_TEXTURE_SIZE;
-  const interior = VISUAL.OBSTACLE_FACE_INTERIOR;
-  const data = new Uint8Array(size * size * 4);
+const OBSTACLE_VERTEX = /* glsl */ `
+attribute vec3 aInset;
+attribute vec3 iOffset;
+attribute vec3 iSize;
+attribute vec4 iLook;
+varying vec3 vPos;
+varying vec3 vNormal;
+varying vec3 vTangent;
+varying vec2 vUv;
+varying vec2 vLook;
+varying float vStripe;
 
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const px = x + 0.5;
-      const py = y + 0.5;
-      const edge = Math.min(px, size - px, py, size - py);
+void main() {
+  vec3 local;
+  vec3 n;
+  vec3 t;
+#ifdef RING
+  float ri = iSize.y;
+  float ro = iSize.x;
+  float bevel = min( 0.14, 0.3 * min( ro - ri, iSize.z ) );
+  float inner = step( position.y, 0.5 );
+  float r = mix( ro - aInset.x * bevel, ri + aInset.x * bevel * step( 0.001, ri ), inner );
+  vec2 dir = vec2( cos( position.x ), sin( position.x ) );
+  local = vec3( dir * r, position.z * iSize.z - aInset.y * bevel );
+  n = vec3( dir * normal.x, normal.z );
+  t = vec3( -dir.y, dir.x, 0.0 );
+  float mid = 0.5 * ( ri + ro );
+  // Whole numbers of texture tiles and stripes round the ring, so both close.
+  float tiles = max( 1.0, floor( mid * 6.2832 / ${TILE} + 0.5 ) );
+  float around = position.x / 6.2832;
+  vec2 polar = vec2( around * tiles * ${TILE}, abs( normal.z ) > 0.5 ? -r : -local.z );
+  // Wide plates take the flat mapping; narrow bands wrap round.
+  float flatMap = step( iLook.z, 0.5 ) * step( 0.9, normal.z );
+  vUv = mix( polar, local.xy + iOffset.xy, flatMap );
+  t = mix( t, vec3( 1.0, 0.0, 0.0 ), flatMap );
+  vStripe = around * max( 4.0, floor( mid * 6.2832 / 2.4 + 0.5 ) ) + r / 2.4;
+#else
+  float bevel = min( 0.14, 0.4 * min( min( iSize.x, iSize.y ), iSize.z ) );
+  local = position * iSize - sign( position ) * aInset * bevel;
+  n = normal;
+  // Texture runs along the longer edge of a side face.
+  t = abs( n.z ) > 0.5 ? vec3( 1.0, 0.0, 0.0 ) : normalize( vec3( -n.y, n.x, 0.0 ) );
+  mat2 turn = mat2( iLook.x, iLook.y, -iLook.y, iLook.x );
+  vec3 flatPos = local + vec3( iOffset.xy * turn, 0.0 );
+  vUv = vec2( dot( flatPos, t ), dot( flatPos, cross( n, t ) ) );
+  vStripe = ( flatPos.x + flatPos.y ) / 1.7;
+  local.xy = turn * local.xy;
+  n.xy = turn * n.xy;
+  t.xy = turn * t.xy;
+#endif
+  vec4 world = modelMatrix * vec4( local + iOffset, 1.0 );
+  vPos = world.xyz;
+  vNormal = mat3( modelMatrix ) * n;
+  vTangent = mat3( modelMatrix ) * t;
+  vLook = iLook.zw;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}
+`;
 
-      const rim = 1 - smoothstep(EDGE_RIM, EDGE_RIM + EDGE_FALLOFF, edge);
-      const bezel = line(edge - EDGE_BEZEL);
-      // Grid lines stop short of the bezel so the frame reads as one border.
-      const gridX = line(((px + EDGE_GRID / 2) % EDGE_GRID) - EDGE_GRID / 2);
-      const gridY = line(((py + EDGE_GRID / 2) % EDGE_GRID) - EDGE_GRID / 2);
-      const grid = edge > EDGE_BEZEL + 2 ? Math.max(gridX, gridY) : 0;
+const OBSTACLE_FRAGMENT = /* glsl */ `
+${FRAGMENT_COMMON}
+uniform vec3 uPrimary;
+uniform vec3 uSecondary;
+uniform vec3 uAccent;
+uniform vec3 uBonus;
+varying vec3 vPos;
+varying vec3 vNormal;
+varying vec3 vTangent;
+varying vec2 vUv;
+varying vec2 vLook;
+varying float vStripe;
 
-      let value = interior;
-      value = Math.max(value, interior + (0.95 - interior) * bezel);
-      value = Math.max(value, interior + (0.91 - interior) * grid);
-      value = interior + (1 - interior) * rim + (value - interior) * (1 - rim);
-
-      const byte = Math.round(Math.min(1, value) * 255);
-      const i = (y * size + x) * 4;
-      data[i] = byte;
-      data[i + 1] = byte;
-      data[i + 2] = byte;
-      data[i + 3] = 255;
+void main() {
+  float haze = hazeAmount( vPos );
+  vec3 n = normalize( vNormal );
+  float role = vLook.x;
+  vec3 spill = vec3( 0.0 );
+  if ( role > 2.5 ) {
+    vec3 glow = role > 3.5 ? uBonus : uAccent;
+    if ( n.z > 0.3 ) {
+      glow *= ${glslFloat(VISUAL.EDGE_GLOW)} * ( 0.3 + 0.7 * sq( n.z ) );
+      gl_FragColor = vec4( applyHaze( glow, vPos, haze * 0.8 ), 1.0 );
+      return;
     }
+    // Only the rim is a lamp. The bore behind it is steel catching its light.
+    role = 1.0;
+    spill = glow * 0.14;
   }
 
-  const texture = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
-  texture.wrapS = texture.wrapT = ClampToEdgeWrapping;
-  texture.magFilter = LinearFilter;
-  texture.minFilter = LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  // Side faces are seen at grazing angles at speed; a little anisotropy keeps
-  // their rims from smearing into the face. Clamped to what the GPU supports.
-  texture.anisotropy = 4;
-  texture.needsUpdate = true;
-  return texture;
-}
+  vec3 t = normalize( vTangent );
+  vec2 uv = vUv / ${glslFloat(PANEL_TILE * 1.75)} + vec2( vLook.y, vLook.y * 3.7 );
+  vec4 a = texture2D( uPanelA, uv );
+  vec4 b = texture2D( uPanelB, uv );
 
-const edgeTexture = createVoxelEdgeTexture();
+  vec3 steel = mix( vec3( 0.30, 0.32, 0.35 ), uSecondary, 0.16 );
+  // Deeper colour at the same brightness, which light and tone mapping wash out.
+  vec3 paint = max( mix( vec3( dot( uPrimary, vec3( 0.21, 0.72, 0.07 ) ) ), uPrimary, 1.6 ), 0.0 );
+  vec3 albedo;
+  float metal;
+  float rough = a.a;
+  float relief = 1.0;
+  if ( role < 0.5 ) {
+    float worn = smoothstep( 0.55, 0.85, b.y );
+    // More than one plate in four was never painted.
+    float bareplate = step( 0.72, fract( b.a * 23.7 + vLook.y ) );
+    albedo = mix( paint * ( 0.3 + 0.62 * b.x ), steel * ( 0.4 + 0.5 * b.x ), bareplate );
+    albedo = mix( albedo, steel * 1.2, worn );
+    metal = mix( mix( 0.15, 0.9, bareplate ), 0.95, worn );
+    rough = mix( rough * 0.8, 0.3, worn );
+  } else if ( role < 1.5 ) {
+    albedo = steel * ( 0.45 + 0.5 * b.x );
+    metal = 0.92;
+    rough *= 0.72;
+    relief = 0.7;
+  } else {
+    float w = fwidth( vStripe ) + 1e-4;
+    float edge = abs( fract( vStripe ) - 0.5 );
+    float stripe = mix( smoothstep( 0.25 - w, 0.25 + w, edge ), 0.5, smoothstep( 0.35, 0.9, w ) );
+    float worn = smoothstep( 0.45, 0.8, b.y );
+    albedo = mix( vec3( 0.018 ), paint * 0.8, stripe );
+    albedo = mix( albedo, steel, worn * 0.7 );
+    metal = 0.1 + 0.7 * worn;
+    rough = 0.42 + 0.2 * b.x;
+    relief = 0.35;
+  }
+  vec3 m = panelNormal( a, relief );
+  vec3 bumped = normalize( t * m.x + cross( n, t ) * m.y + n * m.z );
 
-/** Formats a number as a GLSL float literal. */
-function glslFloat(value: number): string {
-  return value.toFixed(4);
+  // Grounded where it meets the hull.
+  float ao = mix( 1.0, a.b, relief ) * mix( 0.45, 1.0, smoothstep( 0.0, 5.0, WALL_R + 1.0 - length( vPos.xy ) ) );
+  vec3 colour = shade( vPos, bumped, albedo, clamp( rough, 0.14, 1.0 ), metal, ao );
+  // A floor of its own colour keeps every solid readable in the dark
+  // stretches between light rings.
+  colour += spill + albedo * ${glslFloat(VISUAL.OBSTACLE_SELF_LIGHT)} * ( 0.4 + 0.6 * max( n.z, 0.0 ) ) * ( 0.5 + 0.5 * ao );
+  gl_FragColor = vec4( applyHaze( colour, vPos, haze * 0.92 ), 1.0 );
 }
+`;
+
+/* ------------------------------------------------------------------ *
+ * Tunnel
+ * ------------------------------------------------------------------ */
 
 /**
- * Normal-based face shading for the unlit obstacle material. The camera-facing
- * face stays at full brightness; side faces drop to OBSTACLE_SIDE_SHADE, with
- * faces pointing up in view space a little lighter and those pointing down a
- * little darker, so rotation stays legible.
- *
- * Obstacle instance matrices are translation and scale only, so the instance
- * matrix keeps a box normal on its axis and a normalise is enough; no inverse
- * transpose is needed.
+ * Instance attributes: iPlace (wrapped run position, near radius, far radius,
+ * seed) and iShape (near roll, far roll, roughness, pattern).
  */
-function applyFaceShading(shader: WebGLProgramParametersWithUniforms): void {
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying float vFaceShade;')
-    .replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-vec3 faceNormal = normal;
-#ifdef USE_INSTANCING
-faceNormal = mat3( instanceMatrix ) * faceNormal;
-#endif
-faceNormal = normalize( normalMatrix * faceNormal );
-vFaceShade = clamp(
-  mix( ${glslFloat(VISUAL.OBSTACLE_SIDE_SHADE)}, 1.0, max( faceNormal.z, 0.0 ) ) +
-    ${glslFloat(VISUAL.OBSTACLE_TOP_LIFT)} * faceNormal.y,
-  0.0,
-  1.0
-);`,
-    );
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying float vFaceShade;')
-    .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vFaceShade;');
-}
+const HULL_VERTEX = /* glsl */ `
+${VERTEX_COMMON}
+attribute float aArc;
+attribute float aPart;
+attribute vec4 iPlace;
+attribute vec4 iShape;
+varying vec3 vPos;
+varying vec3 vNormal;
+varying vec3 vTangent;
+varying vec2 vUv;
+varying vec3 vWall;
+varying float vPart;
 
-const TAU = Math.PI * 2;
+void main() {
+  float k = position.z / ${glslFloat(WORLD.SEGMENT_LENGTH)};
+  float s = iPlace.x + position.z;
+  float z = depthOf( iPlace.x ) - position.z;
+  float radius = mix( iPlace.y, iPlace.z, k ) + breathAt( z );
+  float angle = position.x + aArc / radius + mix( iShape.x, iShape.y, k );
+  vec2 dir = vec2( cos( angle ), sin( angle ) );
+  vec3 round = vec3( -dir.y, dir.x, 0.0 );
+  vec3 inward = vec3( -dir, 0.0 );
+  vPos = vec3( dir * ( radius - position.y ), z );
+  vNormal = round * normal.x + inward * normal.y - vec3( 0.0, 0.0, normal.z );
+  vTangent = normalize( round - vNormal * dot( round, vNormal ) + vec3( 1e-5 ) );
+  vUv = vec2( uv.x, s );
+  vWall = vec3( position.x + aArc / radius, iShape.w, iPlace.w );
+  vPart = aPart;
+  gl_Position = projectionMatrix * viewMatrix * vec4( vPos, 1.0 );
+}
+`;
+
+const HULL_FRAGMENT = /* glsl */ `
+${FRAGMENT_COMMON}
+varying vec3 vPos;
+varying vec3 vNormal;
+varying vec3 vTangent;
+varying vec2 vUv;
+varying vec3 vWall;
+varying float vPart;
+
+void main() {
+  float haze = hazeAmount( vPos );
+  float part = floor( vPart + 0.5 );
+  float s = vUv.y;
+
+  if ( part == ${HULL_PART.RING_LIGHT}.0 ) {
+    // Lamp modules with dark dividers.
+    float cell = fract( vWall.x / 6.2832 * 32.0 );
+    float w = fwidth( vWall.x / 6.2832 * 32.0 );
+    float lamp = smoothstep( 0.03, 0.03 + w + 0.02, min( cell, 1.0 - cell ) );
+    vec3 glow = uLight * ${glslFloat(VISUAL.RING_GLOW)} * mix( 0.12, 1.0, lamp );
+    gl_FragColor = vec4( applyHaze( glow, vPos, haze ), 1.0 );
+    return;
+  }
+  if ( part == ${HULL_PART.STRIP_LIGHT}.0 ) {
+    float cell = fract( s / 3.75 );
+    float w = fwidth( s / 3.75 );
+    float lamp = mix( smoothstep( 0.05, 0.06 + w, min( cell, 1.0 - cell ) ), 0.88, smoothstep( 0.2, 0.7, w ) );
+    // A slow pulse of brightness runs down the rails.
+    float pulse = 0.75 + 0.5 * exp( -sq( ( fract( s / 180.0 + uTime * 0.12 ) - 0.5 ) * 9.0 ) );
+    vec3 glow = uStrip * ${glslFloat(VISUAL.STRIP_GLOW)} * lamp * pulse;
+    gl_FragColor = vec4( applyHaze( glow, vPos, haze ), 1.0 );
+    return;
+  }
+
+  // Each bay between ribs starts the texture somewhere new; the jump hides
+  // behind the rib. 192 bays fit one wrap of the run distance.
+  float bay = mod( floor( ( s - 7.5 ) / 15.0 ), 192.0 );
+  float r1 = hash11( bay + 1.7 );
+  vec2 uv = vUv / ${glslFloat(HULL_TILE)} + vec2( r1 * 7.0, hash11( bay + 9.2 ) );
+  vec4 a = texture2D( uPanelA, uv );
+  vec4 b = texture2D( uPanelB, uv );
+  vec3 n = normalize( vNormal );
+  vec3 t = normalize( vTangent );
+
+  vec3 bare = vec3( 0.36, 0.37, 0.39 );
+  vec3 albedo;
+  vec3 glow = vec3( 0.0 );
+  float metal = 0.55;
+  float rough = a.a;
+  float relief = 1.0;
+  float ao = a.b;
+  if ( part == ${HULL_PART.SHELL}.0 ) {
+    float tone = b.x * ( 0.82 + 0.3 * r1 );
+    float pattern = floor( vWall.y + 0.5 );
+    float toRib = abs( fract( s / 15.0 ) - 0.5 ) * 15.0;
+    float eighth = abs( fract( vWall.x / 0.785398 + 0.5 ) - 0.5 ) * 0.785398 * WALL_R;
+    float painted = 0.0;
+    if ( pattern == 1.0 ) painted = step( 1.9, toRib ) * step( toRib, 3.1 );
+    else if ( pattern == 2.0 ) painted = step( 2.2, eighth ) * step( eighth, 3.0 );
+    else if ( pattern == 3.0 ) tone *= 0.62 + 0.55 * step( 0.5, fract( bay * 0.5 ) );
+    albedo = uWall * tone;
+    albedo = mix( albedo, uStrip * 0.55, painted * 0.75 );
+    albedo = mix( albedo, bare, b.y * 0.55 );
+    metal = mix( 0.45, 0.95, b.y );
+    glow = uStrip * b.z * 2.2 * step( 0.72, hash11( bay + floor( vWall.x * 3.0 ) ) );
+    // Contact shadow where ribs, rings and rails stand on the shell.
+    ao *= mix( 0.35, 1.0, smoothstep( 0.8, 3.4, toRib ) ) * mix( 0.5, 1.0, smoothstep( 1.0, 2.6, eighth ) );
+  } else if ( part == ${HULL_PART.PIPE}.0 ) {
+    float band = step( 0.86, fract( s / 7.5 ) );
+    albedo = mix( vec3( 0.24, 0.25, 0.27 ), uWall * 0.5, band );
+    metal = 0.95;
+    rough = 0.26 + 0.25 * band;
+    relief = 0.12;
+    ao = 0.85;
+  } else {
+    albedo = mix( uWall * 0.42, bare, 0.35 + 0.4 * b.y ) * ( 0.55 + 0.5 * b.x );
+    metal = 0.9;
+    rough *= 0.8;
+    relief = 0.55;
+    ao = mix( 1.0, ao, 0.6 );
+  }
+  vec3 m = panelNormal( a, relief );
+  vec3 bumped = normalize( t * m.x + cross( n, t ) * m.y + n * m.z );
+  vec3 colour = shade( vPos, bumped, albedo, clamp( rough, 0.14, 1.0 ), metal, ao ) + glow;
+  gl_FragColor = vec4( applyHaze( colour, vPos, haze ), 1.0 );
+}
+`;
 
 /**
- * Uniforms the tunnel's breathing reads, shared by both tunnel materials.
- * `uBreathPhase` folds run time and distance together on the CPU, in double
- * precision, so the shader only ever sees a small angle.
+ * Machinery. Instance attributes: iPlace (angle, wrapped run position, hull
+ * radius, height) and iSize (half-width, half-length, tint). Uses the bevelled
+ * box: its x runs round the ring, its y along the tube, its z inward.
  */
-export const BREATH_UNIFORMS = {
-  uBreathPhase: { value: 0 },
-  uBreathWaveNumber: { value: TAU / TUNNEL.BREATH_WAVELENGTH },
-  uBreathAmplitude: { value: TUNNEL.BREATH_AMPLITUDE },
+const FITTING_VERTEX = /* glsl */ `
+${VERTEX_COMMON}
+attribute vec3 aInset;
+attribute vec4 iPlace;
+attribute vec3 iSize;
+varying vec3 vPos;
+varying vec3 vNormal;
+varying vec3 vTangent;
+varying vec2 vUv;
+varying vec2 vLook;
+
+void main() {
+  float z = depthOf( iPlace.y );
+  vec3 size = vec3( iSize.xy, 1.0 );
+  vec3 local = position * size - sign( position ) * aInset * min( 0.12, iPlace.w * 0.3 );
+  // The inner face stands iPlace.w above the hull; the base is sunk into it.
+  float height = position.z > 0.0 ? iPlace.w + local.z - 1.0 : -0.6;
+  float radius = iPlace.z + breathAt( z - local.y );
+  vec2 dir = vec2( cos( iPlace.x ), sin( iPlace.x ) );
+  vec3 round = vec3( -dir.y, dir.x, 0.0 );
+  vec3 inward = vec3( -dir, 0.0 );
+  vec3 along = vec3( 0.0, 0.0, -1.0 );
+  vPos = vec3( dir * ( radius - height ), z ) + round * local.x + along * local.y;
+  vNormal = round * normal.x + along * normal.y + inward * normal.z;
+  vec3 t = abs( normal.z ) > 0.5 ? round : ( abs( normal.y ) > 0.5 ? round : along );
+  vTangent = normalize( t - vNormal * dot( t, vNormal ) );
+  vUv = abs( normal.z ) > 0.5 ? local.xy : vec2( local.x + local.y, height );
+  vLook = vec2( iSize.z, height / max( iPlace.w, 0.1 ) );
+  gl_Position = projectionMatrix * viewMatrix * vec4( vPos, 1.0 );
+}
+`;
+
+const FITTING_FRAGMENT = /* glsl */ `
+${FRAGMENT_COMMON}
+varying vec3 vPos;
+varying vec3 vNormal;
+varying vec3 vTangent;
+varying vec2 vUv;
+varying vec2 vLook;
+
+void main() {
+  vec2 uv = vUv / ${TILE} * 1.6 + vec2( vLook.x * 13.0, vLook.x * 5.3 );
+  vec4 a = texture2D( uPanelA, uv );
+  vec4 b = texture2D( uPanelB, uv );
+  vec3 n = normalize( vNormal );
+  vec3 t = normalize( vTangent );
+  vec3 m = panelNormal( a, 0.9 );
+  vec3 bumped = normalize( t * m.x + cross( n, t ) * m.y + n * m.z );
+  vec3 albedo = mix( uWall * ( 0.3 + 0.7 * fract( vLook.x * 7.0 ) ), vec3( 0.3 ), 0.3 + 0.5 * b.y ) * ( 0.5 + 0.6 * b.x );
+  float ao = a.b * mix( 0.35, 1.0, clamp( vLook.y, 0.0, 1.0 ) );
+  vec3 colour = shade( vPos, bumped, albedo, clamp( a.a * 0.9, 0.16, 1.0 ), 0.75, ao );
+  colour += uStrip * b.z * 2.2;
+  gl_FragColor = vec4( applyHaze( colour, vPos, hazeAmount( vPos ) ), 1.0 );
+}
+`;
+
+/**
+ * Dust caught in the lights, stretched into streaks by speed. iPlace is
+ * (angle, wrapped run position, radius, brightness). Streaks stay outside the
+ * reachable box, so they never cross the view of an opening.
+ */
+const STREAK_VERTEX = /* glsl */ `
+uniform float uStreakDistance;
+uniform float uStreakLength;
+attribute vec4 iPlace;
+varying float vAlpha;
+
+void main() {
+  const float SPAN = 160.0;
+  float z = 4.0 - mod( iPlace.y - uStreakDistance, SPAN );
+  vec2 dir = vec2( cos( iPlace.x ), sin( iPlace.x ) );
+  vec2 across = vec2( -dir.y, dir.x );
+  vec3 p = vec3( dir * iPlace.z + across * position.x * 0.018, z - position.z * uStreakLength );
+  vAlpha = iPlace.w * smoothstep( -SPAN, -SPAN * 0.4, z ) * smoothstep( 0.0, -14.0, z );
+  gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 );
+}
+`;
+
+const STREAK_FRAGMENT = /* glsl */ `
+uniform vec3 uLight;
+varying float vAlpha;
+void main() { gl_FragColor = vec4( uLight * vAlpha * ${glslFloat(VISUAL.STREAK_GLOW)}, 1.0 ); }
+`;
+
+export const STREAK_UNIFORMS = {
+  uStreakDistance: { value: 0 },
+  uStreakLength: { value: 1 },
 };
 
-/**
- * Sets the breath for this frame. A block at camera-space depth `z` sits at
- * `distance - z` along the tube, so `breathOffset(time, distance - z)` equals
- * `amplitude (1 - cos(phase - k z)) / 2` with the phase computed here.
- * `amplitude` may be lowered (to zero for reduced motion), never raised.
- */
-export function setTunnelBreath(time: number, distance: number, amplitude: number): void {
-  const phase = (TAU * time) / TUNNEL.BREATH_PERIOD + (TAU * distance) / TUNNEL.BREATH_WAVELENGTH;
-  BREATH_UNIFORMS.uBreathPhase.value = ((phase % TAU) + TAU) % TAU;
-  BREATH_UNIFORMS.uBreathAmplitude.value = Math.min(Math.max(amplitude, 0), TUNNEL.BREATH_AMPLITUDE);
-}
-
-/**
- * Moves each tunnel block outward along its own radius. The block's centre is
- * the instance matrix's translation; the shift is computed in the segment's
- * space and taken back into the block's rotated, scaled frame (rotation about
- * Z and uniform scale, so the inverse is the transpose over the scale squared).
- * Only a translation, so normals and lighting are untouched.
- */
-export function applyBreathing(shader: WebGLProgramParametersWithUniforms): void {
-  Object.assign(shader.uniforms, BREATH_UNIFORMS);
-  shader.vertexShader = shader.vertexShader
-    .replace(
-      '#include <common>',
-      `#include <common>
-uniform float uBreathPhase;
-uniform float uBreathWaveNumber;
-uniform float uBreathAmplitude;`,
-    )
-    .replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-#ifdef USE_INSTANCING
-{
-  vec3 breathOrigin = instanceMatrix[3].xyz;
-  float breathRadius = length( breathOrigin.xy );
-  if ( breathRadius > 0.0 ) {
-    float breathZ = ( modelMatrix * vec4( breathOrigin, 1.0 ) ).z;
-    float breath = 0.5 * uBreathAmplitude * ( 1.0 - cos( uBreathPhase - uBreathWaveNumber * breathZ ) );
-    mat3 breathBasis = mat3( instanceMatrix );
-    vec3 breathShift = vec3( breathOrigin.xy * ( breath / breathRadius ), 0.0 );
-    transformed += transpose( breathBasis ) * breathShift / dot( breathBasis[ 0 ], breathBasis[ 0 ] );
-  }
-}
-#endif`,
-    );
-}
-
-/** [PRD 24] Tunnel blocks are matte, roughness around 0.7-0.9. */
-const tunnel = new MeshStandardMaterial({
-  color: 0xffffff,
-  // A touch of metalness catches the moving point lights as a brushed sheen.
-  roughness: 0.75,
-  metalness: 0.12,
-  fog: true,
+/** The full material set. */
+export const MATERIALS = Object.freeze({
+  obstacleBox: new ShaderMaterial({
+    uniforms: SHARED,
+    vertexShader: OBSTACLE_VERTEX,
+    fragmentShader: OBSTACLE_FRAGMENT,
+  }),
+  obstacleRing: new ShaderMaterial({
+    uniforms: SHARED,
+    defines: { RING: 1 },
+    vertexShader: OBSTACLE_VERTEX,
+    fragmentShader: OBSTACLE_FRAGMENT,
+    side: DoubleSide,
+  }),
+  hull: new ShaderMaterial({
+    uniforms: SHARED,
+    vertexShader: HULL_VERTEX,
+    fragmentShader: HULL_FRAGMENT,
+    side: DoubleSide,
+  }),
+  fitting: new ShaderMaterial({
+    uniforms: SHARED,
+    vertexShader: FITTING_VERTEX,
+    fragmentShader: FITTING_FRAGMENT,
+    side: DoubleSide,
+  }),
+  streak: new ShaderMaterial({
+    uniforms: { ...STREAK_UNIFORMS, uLight: SHARED_UNIFORMS.uLight },
+    vertexShader: STREAK_VERTEX,
+    fragmentShader: STREAK_FRAGMENT,
+    blending: AdditiveBlending,
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+  }),
 });
-tunnel.onBeforeCompile = applyBreathing;
 
-const tunnelAccent = new MeshBasicMaterial({
-  color: 0xffffff,
-  map: edgeTexture,
-  fog: true,
-  toneMapped: false,
-});
-tunnelAccent.onBeforeCompile = applyBreathing;
+export const MATERIAL_COUNT = Object.keys(MATERIALS).length;
 
-const obstacle = new MeshBasicMaterial({
-  color: 0xffffff,
-  map: edgeTexture,
-  fog: true,
-  toneMapped: false,
-});
-obstacle.onBeforeCompile = applyFaceShading;
-
-export const MATERIALS: MaterialSet = { tunnel, tunnelAccent, obstacle };
-
-/** Distinct material instances in play. Asserted against the budget. */
-export const MATERIAL_COUNT = 3;
+/** Furthest a hull fixture stands inward, for the clearance test. */
+export const HULL_PROTRUSION = Math.max(
+  TUNNEL.RIB_HEIGHT,
+  TUNNEL.COLLAR_HEIGHT,
+  TUNNEL.RAIL_HEIGHT,
+  TUNNEL.PIPE_HEIGHT,
+);
 
 export function disposeMaterials(): void {
-  tunnel.dispose();
-  tunnelAccent.dispose();
-  obstacle.dispose();
-  edgeTexture.dispose();
+  for (const material of Object.values(MATERIALS)) material.dispose();
 }

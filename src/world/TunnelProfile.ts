@@ -1,16 +1,15 @@
 /**
  * VOIDRUSH — the tunnel's shape along the run.
  *
- * [PRD 6] The tube's radius, surface, roll, wall pattern and light placement
- * are defined at keyframes spaced a few segments apart and eased between them,
- * so the tunnel morphs progressively rather than jumping. (Breathing is a
- * separate, purely visual motion on top of this rest shape; see
- * `breathOffset`.)
+ * [PRD 6] The tube's radius, surface, roll and wall pattern are defined at
+ * keyframes spaced a few segments apart and eased between them, so the tunnel
+ * morphs progressively rather than jumping. (Breathing is a separate, purely
+ * visual motion on top of this rest shape; see `breathOffset`.)
  *
  * A keyframe is a pure function of the run seed, its index and the difficulty
  * at the distance it sits at. The shape at any distance is therefore
  * reproducible and cheap to re-derive when a segment is recycled, exactly like
- * the block pattern itself.
+ * the machinery layout itself.
  */
 
 import {
@@ -29,15 +28,12 @@ import type { DifficultyTier } from '../types';
 
 /** The tunnel's shape at one point along the run. */
 export interface TunnelShape {
-  /** Rest radius of the tube's inner surface, before any block protrudes. */
+  /** Rest radius of the tube's inner surface, before anything protrudes. */
   radius: number;
   /** Rotation of the wall markings (rails, stripes) about the forward axis, in radians. */
   roll: number;
   /** Extra inward protrusion allowed for irregular walls, in world units. */
   roughness: number;
-  /** Point-light placement, as fractions of the radius in [-1, 1]. */
-  lightX: number;
-  lightY: number;
   /** Wall pattern. Changes only at keyframes, which fall on segment boundaries. */
   pattern: WallPattern;
 }
@@ -46,19 +42,10 @@ interface Keyframe extends TunnelShape {
   crossSection: CrossSection;
 }
 
-/** Lights may hang centrally, from the ceiling, over the floor or on a wall. */
-const LIGHT_POSITIONS: ReadonlyArray<readonly [number, number]> = Object.freeze([
-  [0, 0],
-  [0, 1],
-  [0, -1],
-  [-1, 0],
-  [1, 0],
-] as ReadonlyArray<readonly [number, number]>);
-
 /** Distance covered by one keyframe interval. */
 export const SECTION_LENGTH = TUNNEL.SECTION_SEGMENTS * WORLD.SEGMENT_LENGTH;
 
-/** Salts keep this stream independent of the block and obstacle streams. */
+/** Salts keep this stream independent of the machinery and obstacle streams. */
 const KEYFRAME_SALT = 0x7a11e5;
 
 function pickVariant(r: number): number {
@@ -84,8 +71,6 @@ function createKeyframe(): Keyframe {
     radius: TUNNEL.RADIUS_START,
     roll: 0,
     roughness: 0,
-    lightX: 0,
-    lightY: 0,
     pattern: 'SCATTER',
     crossSection: 'SMOOTH',
   };
@@ -142,7 +127,8 @@ export class TunnelProfile {
     const rRadius = rng();
     const rSection = rng();
     const rRoll = rng();
-    const rLight = rng();
+    // Reserved: keeps later draws, and so every seeded tunnel, as they were.
+    rng();
     const rPattern = rng();
 
     let base: number = TUNNEL.RADIUS_START;
@@ -153,9 +139,6 @@ export class TunnelProfile {
       tier = this.difficulty.tierAt(time);
     }
 
-    const light = LIGHT_POSITIONS[Math.floor(rLight * LIGHT_POSITIONS.length)] ?? LIGHT_POSITIONS[0]!;
-    out.lightX = light[0];
-    out.lightY = light[1];
     out.pattern = WALL_PATTERNS[Math.floor(rPattern * WALL_PATTERNS.length)] ?? 'SCATTER';
 
     if (!TIER_ALLOWS_SHAPE_VARIATION[tier]) {
@@ -193,8 +176,6 @@ export class TunnelProfile {
     out.radius = lerp(a.radius, b.radius, t);
     out.roll = lerp(a.roll, b.roll, t);
     out.roughness = lerp(a.roughness, b.roughness, t);
-    out.lightX = lerp(a.lightX, b.lightX, t);
-    out.lightY = lerp(a.lightY, b.lightY, t);
     out.pattern = a.pattern;
     return out;
   }
@@ -205,8 +186,6 @@ export function createTunnelShape(): TunnelShape {
     radius: TUNNEL.RADIUS_START,
     roll: 0,
     roughness: 0,
-    lightX: 0,
-    lightY: 0,
     pattern: 'SCATTER',
   };
 }

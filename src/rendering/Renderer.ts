@@ -10,34 +10,33 @@
  * reduced intensity, not a second canvas.
  */
 
-import { Color, Fog, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import { PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { CAMERA, RENDER, WORLD } from '../config/GameConfig';
 import { TUNNEL } from '../config/TunnelConfig';
 import { VISUAL } from '../config/VisualConfig';
 import type { Game } from '../game/Game';
 import { clamp } from '../utils/MathUtils';
 import type { QualityLevel, Settings } from '../types';
-import { createTunnelShape } from '../world/TunnelProfile';
 import { CameraController } from './CameraController';
 import { disposeGeometries } from './Geometries';
-import { FAR_LIGHT_DEPTH, Lighting, NEAR_LIGHT_DEPTH } from './Lighting';
-import { MATERIAL_COUNT, disposeMaterials, setTunnelBreath } from './Materials';
+import { GpuTimer } from './GpuTimer';
+import { MATERIAL_COUNT, disposeMaterials } from './Materials';
 import { PostProcessing } from './PostProcessing';
 import { blendPalettes, paletteForTier, type ResolvedPalette } from './Palettes';
-import { ObstacleView, TunnelView } from './WorldView';
+import {
+  SHARED_UNIFORMS,
+  applyPaletteUniforms,
+  setTunnelBreath,
+  wrapDistance,
+} from './Shading';
+import { SurfaceTextures } from './SurfaceTextures';
+import { DustView, ObstacleView, TunnelView } from './WorldView';
 
 const PIXEL_RATIO: Readonly<Record<QualityLevel, number>> = {
   low: RENDER.PIXEL_RATIO_LOW,
   medium: RENDER.PIXEL_RATIO_MEDIUM,
   high: RENDER.PIXEL_RATIO_HIGH,
   ultra: RENDER.PIXEL_RATIO_ULTRA,
-};
-
-const QUALITY_LIGHT_SCALE: Readonly<Record<QualityLevel, number>> = {
-  low: 0.5,
-  medium: 0.8,
-  high: 1,
-  ultra: 1.15,
 };
 
 /** Order in which quality is given up when frames get expensive. */
@@ -56,6 +55,11 @@ function prefersReducedMotion(): boolean {
   );
 }
 
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)] ?? 0;
+}
+
 export class RendererError extends Error {
   constructor(message: string) {
     super(message);
@@ -70,11 +74,12 @@ export class Renderer {
   readonly cameraController: CameraController;
 
   private readonly renderer: WebGLRenderer;
-  private readonly lighting = new Lighting();
+  private readonly surfaces: SurfaceTextures;
   private readonly tunnelView = new TunnelView();
   private readonly obstacleView = new ObstacleView();
+  private readonly dustView = new DustView();
   private readonly post: PostProcessing;
-  private readonly fog: Fog;
+  private readonly reducedMotion = prefersReducedMotion();
 
   private quality: QualityLevel = 'high';
   /** The player's Visual intensity setting, in [0, 1]. */
@@ -83,10 +88,6 @@ export class Renderer {
   private paletteFrom: ResolvedPalette;
   private paletteTo: ResolvedPalette;
   private paletteBlend = 1;
-  private repaintRequested = true;
-
-  private readonly nearLightShape = createTunnelShape();
-  private readonly farLightShape = createTunnelShape();
 
   /**
    * Real time driving the tunnel's breath. It keeps running behind the menu
@@ -94,10 +95,16 @@ export class Renderer {
    */
   private breathClock = 0;
   /** The breath is held still for players who ask the OS for reduced motion. */
-  private readonly breathAmplitude = prefersReducedMotion() ? 0 : TUNNEL.BREATH_AMPLITUDE;
+  private readonly breathAmplitude = this.reducedMotion ? 0 : TUNNEL.BREATH_AMPLITUDE;
 
-  private frameSamples: number[] = [];
+  private readonly gpuTimer: GpuTimer;
+  /** Time spent submitting each frame, and what it cost the graphics card. */
+  private costSamples: number[] = [];
+  private paceSamples: number[] = [];
+  private lastFrameAt = 0;
   private downgraded = false;
+  /** Quality and pace before any automatic downgrade, to check that it helped. */
+  private beforeDowngrade: { quality: QualityLevel; interval: number } | null = null;
   private contextLostHandler: ((event: Event) => void) | null = null;
   private contextRestoredHandler: (() => void) | null = null;
 
@@ -108,7 +115,10 @@ export class Renderer {
     try {
       renderer = new WebGLRenderer({
         canvas,
-        antialias: true,
+        // The scene is anti-aliased in its own render target instead.
+        antialias: false,
+        depth: false,
+        stencil: false,
         powerPreference: 'high-performance',
         failIfMajorPerformanceCaveat: false,
       });
@@ -118,7 +128,8 @@ export class Renderer {
       );
     }
     this.renderer = renderer;
-    this.renderer.setClearColor(0x000000, 1);
+    // A frame is several passes; count draw calls over all of them.
+    this.renderer.info.autoReset = false;
 
     this.camera = new PerspectiveCamera(
       CAMERA.FOV_BASE,
@@ -127,20 +138,20 @@ export class Renderer {
       CAMERA.FAR_CLIP,
     );
     this.camera.position.set(0, 0, 0);
-    this.cameraController = new CameraController(this.camera);
+    this.cameraController = new CameraController(this.camera, this.reducedMotion);
 
     this.palette = paletteForTier('INTRO');
     this.paletteFrom = this.palette;
     this.paletteTo = this.palette;
 
-    this.fog = new Fog(this.palette.background, RENDER.FOG_NEAR, RENDER.FOG_FAR);
-    this.scene.fog = this.fog;
-    this.scene.background = new Color(this.palette.background);
+    this.gpuTimer = new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext);
+    this.surfaces = new SurfaceTextures(this.renderer);
+    this.scene.add(this.tunnelView.group, this.obstacleView.group, this.dustView.mesh);
+    this.applyPalette();
 
-    this.scene.add(this.lighting.group, this.tunnelView.group, this.obstacleView.group);
-    this.lighting.applyPalette(this.palette);
-
-    this.post = new PostProcessing(this.renderer, this.scene, this.camera);
+    this.post = new PostProcessing(this.renderer, this.scene, this.camera, this.reducedMotion);
+    // Compiling now avoids a stall when the first obstacle comes into view.
+    this.obstacleView.precompile(() => this.renderer.compile(this.scene, this.camera));
     this.attachContextHandlers();
   }
 
@@ -155,7 +166,9 @@ export class Renderer {
       this.onContextLost?.();
     };
     this.contextRestoredHandler = (): void => {
-      this.repaintRequested = true;
+      // Render targets come back empty, so the surface detail is drawn again.
+      this.surfaces.bake();
+      this.gpuTimer.reset();
       this.onContextRestored?.();
     };
     this.canvas.addEventListener('webglcontextlost', this.contextLostHandler);
@@ -178,7 +191,8 @@ export class Renderer {
     this.post.dispose();
     this.tunnelView.dispose();
     this.obstacleView.dispose();
-    this.lighting.dispose();
+    this.dustView.dispose();
+    this.surfaces.dispose();
     disposeMaterials();
     disposeGeometries();
     this.renderer.dispose();
@@ -189,6 +203,7 @@ export class Renderer {
    * -------------------------------------------------------------- */
 
   applySettings(settings: Settings): void {
+    this.beforeDowngrade = null;
     this.setQuality(settings.quality);
     this.cameraController.setBaseFov(settings.fov);
     this.cameraController.setShakeScale(settings.cameraShake);
@@ -199,7 +214,6 @@ export class Renderer {
 
   setQuality(quality: QualityLevel): void {
     this.quality = quality;
-    this.lighting.setQualityScale(QUALITY_LIGHT_SCALE[quality]);
     this.post.setQuality(quality);
     this.applyPixelRatio();
   }
@@ -221,11 +235,6 @@ export class Renderer {
     this.post.setSize(w, h, this.renderer.getPixelRatio());
   }
 
-  /** Forces every instance buffer to be rebuilt, after a palette change. */
-  requestRepaint(): void {
-    this.repaintRequested = true;
-  }
-
   /** Drops obstacle mesh assignments, for a restart or a return to the menu. */
   clearObstacles(): void {
     this.obstacleView.clear();
@@ -245,25 +254,24 @@ export class Renderer {
     this.updatePalette(game, dt);
 
     const distance = game.renderDistance;
-    const repaint = this.repaintRequested;
-    this.repaintRequested = false;
-
-    this.tunnelView.sync(game.world.tunnel.segments, distance, this.palette, repaint);
+    this.renderer.info.reset();
+    this.tunnelView.sync(game.world.tunnel.segments);
+    this.dustView.sync(distance, this.reducedMotion ? 0 : game.speed);
     // Wrapped well before float precision could matter; the breath is periodic in it.
     this.breathClock = (this.breathClock + Math.max(0, dt)) % (TUNNEL.BREATH_PERIOD * 1000);
     setTunnelBreath(this.breathClock, distance, this.breathAmplitude);
-    const profile = game.world.tunnel.profile;
-    this.lighting.placeLights(
-      profile.sample(distance + NEAR_LIGHT_DEPTH, this.nearLightShape),
-      profile.sample(distance + FAR_LIGHT_DEPTH, this.farLightShape),
-    );
+    SHARED_UNIFORMS.uDistance.value = wrapDistance(distance);
+    SHARED_UNIFORMS.uTime.value = this.breathClock;
     if (menuMode) {
       this.obstacleView.clear();
     } else {
-      this.obstacleView.sync(game.world.active, distance, game.time, this.palette, repaint);
+      this.obstacleView.sync(game.world.active, distance, game.time);
     }
 
-    this.cameraController.update(game.player, game.speed, dt);
+    // Settings and Credits opened from the start screen keep its framing; opened
+    // from a paused run, the run's own view stays put.
+    this.cameraController.update(game.player, game.speed, dt, game.phase === 'IDLE');
+    SHARED_UNIFORMS.uCamera.value.copy(this.camera.position);
     // [PRD 16 / 17] Effects build with the run, scaled by the player's setting.
     // The menu background stays at the calm opening look.
     this.post.setVisualIntensity(
@@ -277,9 +285,11 @@ export class Renderer {
     );
     // [PRD 11] Collision distortion and the fade into the results screen.
     this.post.setImpact(menuMode ? 0 : game.impactProgress);
+    this.gpuTimer.begin();
     this.post.render();
+    this.gpuTimer.end();
 
-    this.trackFrameCost(performance.now() - started);
+    this.trackFrameCost(started);
   }
 
   /** Cross-fades between phase palettes over the configured duration. */
@@ -293,44 +303,65 @@ export class Renderer {
     if (this.paletteBlend < 1) {
       this.paletteBlend = clamp(this.paletteBlend + dt / VISUAL.PALETTE_LERP_SECONDS, 0, 1);
       this.palette = blendPalettes(this.paletteFrom, this.paletteTo, this.paletteBlend);
-      this.fog.color.setHex(this.palette.background);
-      (this.scene.background as Color).setHex(this.palette.background);
-      this.lighting.applyPalette(this.palette);
-      // Instance colours are baked, so a fade has to rebuild them.
-      this.repaintRequested = true;
+      this.applyPalette();
     }
   }
 
+  private applyPalette(): void {
+    applyPaletteUniforms(this.palette);
+    // The far end of the tunnel opens onto the haze.
+    this.renderer.setClearColor(SHARED_UNIFORMS.uHaze.value, 1);
+  }
+
   /**
-   * Watches the frame cost and gives up quality rather than frames.
+   * Watches the frame rate and gives up quality rather than frames. The time
+   * spent in `render` says nothing about how long the graphics card took, so
+   * that is timed too, or judged from the time between frames where the browser
+   * has no timer for it.
    * [PRD 26 / Design 9] The downgrade is logged once so it is never silent.
    */
-  private trackFrameCost(costMs: number): void {
-    if (this.downgraded) return;
-    this.frameSamples.push(costMs);
-    if (this.frameSamples.length < RENDER.FRAME_TIME_SAMPLES) return;
+  private trackFrameCost(started: number): void {
+    const cost = performance.now() - started;
+    const interval = started - this.lastFrameAt;
+    this.lastFrameAt = started;
+    // A long gap is a hidden tab or a stopped loop, not a slow frame.
+    if (this.downgraded || interval > 250) return;
+    this.costSamples.push(cost);
+    const sample = this.gpuTimer.supported ? this.gpuTimer.poll() : interval;
+    if (sample !== null) this.paceSamples.push(sample);
+    if (this.costSamples.length < RENDER.FRAME_TIME_SAMPLES) return;
 
-    const sorted = [...this.frameSamples].sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
-    this.frameSamples = [];
+    const pace = Math.max(median(this.paceSamples), median(this.costSamples));
+    this.costSamples = [];
+    this.paceSamples = [];
+    if (pace <= RENDER.FRAME_TIME_BUDGET_MS) return;
 
-    if (median <= RENDER.FRAME_TIME_BUDGET_MS) return;
-
+    this.beforeDowngrade ??= { quality: this.quality, interval: pace };
     const next = DOWNGRADE_PATH[this.quality];
-    if (next === null) {
-      // Nothing left to give up: cut effects instead, readability order first.
-      this.post.setReadabilityBudget(0.4);
-      this.downgraded = true;
+    if (next !== null) {
       console.warn(
-        `VOIDRUSH: frame cost ${median.toFixed(1)} ms exceeds the ${RENDER.FRAME_TIME_BUDGET_MS} ms budget at the lowest quality; reducing post-processing.`,
+        `VOIDRUSH: ${pace.toFixed(1)} ms per frame exceeds the ${RENDER.FRAME_TIME_BUDGET_MS} ms budget; quality reduced from ${this.quality} to ${next}.`,
       );
+      this.setQuality(next);
       return;
     }
 
+    this.downgraded = true;
+    const before = this.beforeDowngrade;
+    if (before.quality !== 'low' && pace > before.interval * 0.9) {
+      // Even the lowest quality runs no faster, so the graphics are not what
+      // holds the frame rate down: a capped display or a power-saving mode is.
+      console.warn(
+        `VOIDRUSH: lowering quality did not change the frame rate; restored ${before.quality}.`,
+      );
+      this.setQuality(before.quality);
+      return;
+    }
+    // Nothing left to give up: cut effects instead, readability order first.
+    this.post.setReadabilityBudget(0.4);
     console.warn(
-      `VOIDRUSH: frame cost ${median.toFixed(1)} ms exceeds the ${RENDER.FRAME_TIME_BUDGET_MS} ms budget; quality reduced from ${this.quality} to ${next}.`,
+      `VOIDRUSH: ${pace.toFixed(1)} ms per frame exceeds the ${RENDER.FRAME_TIME_BUDGET_MS} ms budget at the lowest quality; reducing post-processing.`,
     );
-    this.setQuality(next);
   }
 
   /* -------------------------------------------------------------- *

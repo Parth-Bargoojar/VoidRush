@@ -69,22 +69,18 @@ describe('resolved palettes', () => {
     }
   });
 
-  it('keeps obstacle faces readable under the edge texture interior', () => {
-    // The camera-facing face renders at OBSTACLE_FACE_INTERIOR of the instance
-    // colour (a linear factor, so luminance scales by it directly).
-    const k = VISUAL.OBSTACLE_FACE_INTERIOR;
+  it('lights the tunnel with pale lamps, so obstacles keep their own colour', () => {
     for (const palette of RESOLVED_PALETTES) {
-      const base = relativeLuminance(palette.tunnelBase);
-      for (const tone of [
-        palette.obstaclePrimary,
-        palette.obstacleSecondary,
-        palette.obstacleAccent,
-      ]) {
-        const face = k * relativeLuminance(tone);
-        expect((face + 0.05) / (base + 0.05), `${palette.name} ${hexToCss(tone)}`).toBeGreaterThanOrEqual(
-          VISUAL.MIN_OBSTACLE_CONTRAST,
-        );
-      }
+      // Haze must stay darker than anything the player has to see against it.
+      expect(contrastRatio(palette.obstaclePrimary, palette.haze)).toBeGreaterThanOrEqual(
+        VISUAL.MIN_OBSTACLE_CONTRAST,
+      );
+      expect(contrastRatio(palette.obstacleAccent, palette.haze)).toBeGreaterThanOrEqual(
+        VISUAL.MIN_OBSTACLE_CONTRAST,
+      );
+      // A strongly tinted lamp would turn a complementary paint grey.
+      const channels = [16, 8, 0].map((shift) => (palette.light >> shift) & 0xff);
+      expect(Math.min(...channels), `${palette.name} light`).toBeGreaterThan(0xa0);
     }
   });
 
