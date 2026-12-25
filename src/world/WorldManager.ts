@@ -64,6 +64,14 @@ export class WorldManager {
     this.generator.reset(rng, lateralSpeed);
   }
 
+  /** Removes every obstacle and plans new ones from the player's position. */
+  clearAhead(player: Player, time: number, clearSeconds: number): void {
+    for (const obstacle of this.active) this.factory.release(obstacle);
+    this.active.length = 0;
+    this.eventCount = 0;
+    this.generator.replan(player.x, player.y, time, clearSeconds);
+  }
+
   /** Events produced by the most recent step. Valid until the next step. */
   get stepEvents(): readonly WorldEvent[] {
     return this.events.slice(0, this.eventCount);

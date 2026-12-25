@@ -11,6 +11,7 @@ import type { GameState } from '../types';
 export type GameAction =
   | 'PLAY'
   | 'RESTART'
+  | 'REVIVE'
   | 'PAUSE'
   | 'RESUME'
   | 'DIE'
@@ -32,7 +33,7 @@ const TRANSITIONS: Readonly<Record<GameState, Partial<Record<GameAction, GameSta
       MAIN_MENU: 'MENU',
       OPEN_SETTINGS: 'SETTINGS',
     },
-    GAME_OVER: { RESTART: 'PLAYING', PLAY: 'PLAYING', MAIN_MENU: 'MENU' },
+    GAME_OVER: { RESTART: 'PLAYING', REVIVE: 'PLAYING', PLAY: 'PLAYING', MAIN_MENU: 'MENU' },
     SETTINGS: { BACK: 'MENU', MAIN_MENU: 'MENU' },
     CREDITS: { BACK: 'MENU', MAIN_MENU: 'MENU' },
   });

@@ -51,15 +51,18 @@ function keyup(code: string): KeyboardEvent {
 describe('input manager', () => {
   let manager: InputManager;
   let paused = 0;
+  let pauseKey = 0;
   let blurred = 0;
   let playing = true;
 
   beforeEach(() => {
     paused = 0;
+    pauseKey = 0;
     blurred = 0;
     playing = true;
     manager = new InputManager({
       onPauseToggle: () => (paused += 1),
+      onPauseKey: () => (pauseKey += 1),
       onBlur: () => (blurred += 1),
       isPlaying: () => playing,
     });
@@ -67,6 +70,23 @@ describe('input manager', () => {
   });
 
   afterEach(() => manager.dispose());
+
+  it('pauses on P by letter or position, but never when held or with a modifier', () => {
+    const press = (init: KeyboardEventInit): boolean =>
+      window.dispatchEvent(new KeyboardEvent('keydown', { cancelable: true, ...init }));
+
+    press({ code: 'KeyP', key: 'p' });
+    press({ code: 'KeyP', key: 'з' }); // Cyrillic layout
+    press({ code: 'KeyR', key: 'P' }); // Dvorak, Caps Lock on
+    expect(pauseKey).toBe(3);
+
+    press({ code: 'KeyP', key: 'p', repeat: true });
+    // Ctrl+P and Cmd+P stay with the browser.
+    expect(press({ code: 'KeyP', key: 'p', ctrlKey: true })).toBe(true);
+    press({ code: 'KeyP', key: 'p', metaKey: true });
+    expect(pauseKey).toBe(3);
+    expect(paused).toBe(0);
+  });
 
   it('tracks held keys and produces diagonal motion', () => {
     window.dispatchEvent(keydown('KeyW'));

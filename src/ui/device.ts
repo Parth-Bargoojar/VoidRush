@@ -8,6 +8,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
+import { CRAZYGAMES } from '../config/Platform';
 
 type Listener = () => void;
 
@@ -98,8 +99,12 @@ interface WebkitElement extends HTMLElement {
   webkitRequestFullscreen?: () => Promise<void> | void;
 }
 
+/**
+ * Whether the game may go fullscreen itself. Every fullscreen button and
+ * request depends on this, so the CrazyGames build has none.
+ */
 export function fullscreenSupported(): boolean {
-  if (typeof document === 'undefined') return false;
+  if (CRAZYGAMES || typeof document === 'undefined') return false;
   const doc = document as WebkitDocument;
   return Boolean(doc.fullscreenEnabled || doc.webkitFullscreenEnabled);
 }

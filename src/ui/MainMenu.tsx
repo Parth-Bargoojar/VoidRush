@@ -12,6 +12,7 @@ import { formatNumber, formatTime } from '../utils/MathUtils';
 import { InstallAction } from '../pwa/InstallAction';
 import { fullscreenSupported, toggleFullscreen, useFullscreen } from './device';
 import { Wordmark } from './Wordmark';
+import { PAUSE_KEY } from '../config/Platform';
 
 interface MainMenuProps {
   stats: PersistedStats;
@@ -133,7 +134,7 @@ export function MainMenu({
               <kbd>W</kbd>
               <kbd>A</kbd>
               <kbd>S</kbd>
-              <kbd>D</kbd> to steer · <kbd>Esc</kbd> to pause
+              <kbd>D</kbd> to steer · <kbd>{PAUSE_KEY}</kbd> to pause
             </>
           )}
           {controlNote && (

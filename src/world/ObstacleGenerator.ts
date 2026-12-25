@@ -103,6 +103,20 @@ export class ObstacleGenerator {
     this.stats.byType.clear();
   }
 
+  /**
+   * Plans afresh mid-run from where the player is now, leaving `clearSeconds`
+   * of empty flight first. The random sequence and the ids carry on.
+   */
+  replan(x: number, y: number, time: number, clearSeconds: number): void {
+    this.prevX = x;
+    this.prevY = y;
+    this.prevSlackX = 0;
+    this.prevSlackY = 0;
+    this.prevTCross = time;
+    this.nextZeroDistance = this.difficulty.distanceAt(time + clearSeconds);
+    this.lastType = null;
+  }
+
   /** Distance at which the next obstacle will reach the player. */
   get pendingZeroDistance(): number {
     return this.nextZeroDistance;

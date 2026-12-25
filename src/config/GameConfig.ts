@@ -160,6 +160,15 @@ export const IMPACT = frozen({
   TOTAL_SECONDS: 0.9,
 });
 
+/** Carrying a run on after a crash. */
+export const REVIVE = frozen({
+  PER_RUN: 1,
+  /** Shorter runs are quicker to restart than to rescue, so none is offered. */
+  MIN_RUN_SECONDS: 10,
+  /** Clear air ahead of the ship before the next obstacle arrives. */
+  CLEAR_SECONDS: 2.5,
+});
+
 /* ------------------------------------------------------------------ *
  * Obstacle geometry
  * ------------------------------------------------------------------ */

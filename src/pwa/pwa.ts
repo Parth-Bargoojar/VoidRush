@@ -12,6 +12,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
+import { CRAZYGAMES } from '../config/Platform';
 
 /** Chromium's install prompt event; not in the DOM typings. */
 interface BeforeInstallPromptEvent extends Event {
@@ -69,7 +70,9 @@ let started = false;
 
 /** Wires up install and update tracking. Call once, before React renders. */
 export function initPwa(): void {
-  if (started || typeof window === 'undefined') return;
+  // Embedded on CrazyGames there is nothing to install or update: the state
+  // stays empty, so no install action or update notice ever shows.
+  if (CRAZYGAMES || started || typeof window === 'undefined') return;
   started = true;
 
   const installed = isStandalone();

@@ -1,13 +1,14 @@
 /**
  * Results screen. No confirmation dialogs: RESTART begins a new run
- * immediately, which is the whole "one more run" loop.
+ * immediately, which is the whole "one more run" loop. Once per run, REVIVE
+ * carries the crashed run on instead.
  *
  * The buttons arm a moment after the screen appears. On a touchscreen the
  * player's thumb is usually still steering when the run ends, and a stray tap
  * during the fade must not throw them back to the main menu.
  */
 
-import { Home, RotateCcw, Trophy } from 'lucide-react';
+import { HeartPulse, Home, RotateCcw, Trophy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { PersistedStats, RunStats } from '../types';
 import { formatNumber, formatTime } from '../utils/MathUtils';
@@ -19,6 +20,9 @@ const ARM_DELAY_MS = 450;
 interface GameOverProps {
   run: RunStats;
   stats: PersistedStats;
+  /** This run may be carried on from the crash. */
+  canRevive: boolean;
+  onRevive: () => void;
   onRestart: () => void;
   onMainMenu: () => void;
   onHover: () => void;
@@ -27,15 +31,17 @@ interface GameOverProps {
 export function GameOver({
   run,
   stats,
+  canRevive,
+  onRevive,
   onRestart,
   onMainMenu,
   onHover,
 }: GameOverProps): JSX.Element {
-  const restartRef = useRef<HTMLButtonElement>(null);
+  const primaryRef = useRef<HTMLButtonElement>(null);
   const [armed, setArmed] = useState(false);
 
   useEffect(() => {
-    restartRef.current?.focus({ preventScroll: true });
+    primaryRef.current?.focus({ preventScroll: true });
     const timer = setTimeout(() => setArmed(true), ARM_DELAY_MS);
     return () => clearTimeout(timer);
   }, []);
@@ -48,7 +54,7 @@ export function GameOver({
       size="md"
       className={armed ? 'modal--results' : 'modal--results modal--unarmed'}
       footer={
-        <div className="modal__actions">
+        <div className={canRevive ? 'modal__actions modal__actions--revive' : 'modal__actions'}>
           <button
             type="button"
             className="button button--secondary"
@@ -59,15 +65,28 @@ export function GameOver({
             Main Menu
           </button>
           <button
-            ref={restartRef}
+            ref={canRevive ? undefined : primaryRef}
             type="button"
-            className="button button--primary"
+            className={canRevive ? 'button button--secondary' : 'button button--primary'}
             onClick={onRestart}
             onMouseEnter={onHover}
           >
             <RotateCcw size={20} strokeWidth={2.25} aria-hidden="true" />
             Restart
           </button>
+          {canRevive && (
+            <button
+              ref={primaryRef}
+              type="button"
+              className="button button--primary"
+              onClick={onRevive}
+              onMouseEnter={onHover}
+              aria-describedby="revive-note"
+            >
+              <HeartPulse size={20} strokeWidth={2.25} aria-hidden="true" />
+              Revive
+            </button>
+          )}
         </div>
       }
     >
@@ -86,6 +105,12 @@ export function GameOver({
           </span>
         )}
       </div>
+
+      {canRevive && (
+        <p className="revive-note" id="revive-note">
+          Revive once per run: keep your score and speed, lose your combo.
+        </p>
+      )}
 
       <div className="results-grid">
         <div className="stat">

@@ -50,6 +50,8 @@ const MOVE_KEYS: Readonly<Record<string, Direction>> = Object.freeze({
 export interface InputCallbacks {
   /** Escape: pauses or resumes a run, or closes an overlay screen. */
   onPauseToggle: () => void;
+  /** P: pauses or resumes a run, and does nothing on any other screen. */
+  onPauseKey?: () => void;
   onBlur: () => void;
   /** True while the simulation is running, which gates preventDefault. */
   isPlaying: () => boolean;
@@ -194,6 +196,14 @@ export class InputManager {
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (event.code === 'Escape') {
       this.callbacks.onPauseToggle();
+      return;
+    }
+    // By letter or by position, so it works on every keyboard layout. Never
+    // with a modifier: Ctrl+P is the browser's.
+    if (event.code === 'KeyP' || event.key?.toLowerCase() === 'p') {
+      if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        this.callbacks.onPauseKey?.();
+      }
       return;
     }
     if (!(event.code in MOVE_KEYS)) return;

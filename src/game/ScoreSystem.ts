@@ -70,6 +70,12 @@ export function resetScoreState(state: ScoreState): void {
   state.survivalMultiplier = 1;
 }
 
+/** Ends the current streak. Points and the best streak are kept. */
+export function breakCombo(state: ScoreState): void {
+  state.combo = 1;
+  state.consecutiveClears = 0;
+}
+
 export interface ClearAward {
   points: number;
   /** The streak after this clear: the combo shown to the player. */

@@ -564,9 +564,11 @@ export function SettingsMenu({
                       </li>
                       <li>
                         <span className="keymap__keys">
+                          <kbd>P</kbd>
+                          <span className="keymap__or">or</span>
                           <kbd>Esc</kbd>
                         </span>
-                        <span>Pause · back</span>
+                        <span>Pause · resume</span>
                       </li>
                     </ul>
                   </Section>

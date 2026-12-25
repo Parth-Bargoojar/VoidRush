@@ -1035,3 +1035,39 @@ The game was called VOIDRUSH. CrazyGames already lists a different VOIDRUSH
 - Also unchanged: the Vercel address, the GitHub repository, internal code
   identifiers and file header comments, and the original PRD, TRD and Design
   documents, which are historical.
+
+## CrazyGames build and revive (2026-12-25)
+
+### Two builds from one source
+
+- `npm run build` makes the website (`dist/`), `npm run build:crazygames` the
+  portal upload (`dist-crazygames/`, vite mode `crazygames`).
+- `src/config/Platform.ts` exports `CRAZYGAMES`; every difference in behaviour
+  reads it. Fullscreen is switched off in one place (`fullscreenSupported`),
+  installing and updating in another (`initPwa`). Credits drop the offline claim
+  and the `?seed=` tip; the menu shows P instead of Esc.
+- `index.html` keeps the website's links, icons and share tags inside a
+  `website-only` comment block, which `vite.config.ts` strips. The build fails if
+  the block goes missing. Nothing from `public/` ships except a soundtrack.
+- No CrazyGames SDK yet. Basic Launch does not need it. Full Launch does:
+  `gameplayStart`/`gameplayStop`, the `muteAudio` setting, ads and saves.
+
+### Revive
+
+- Offered on the results screen once per run, for crashes after 10 s
+  (`REVIVE` in `GameConfig.ts`). Same in both builds, and free.
+- Keeps score, time, speed and position. Clears every obstacle and replans from
+  where the player is (`ObstacleGenerator.replan`) with 2.5 s of clear air. The
+  combo restarts.
+- The interim result is saved as usual, so closing the page loses nothing. A
+  revived run is folded into the stats from before the run, so it counts once.
+- Not offered after a fault ended the run (`abortRun`).
+- `VoidrushApp.revive` is the only place one is granted: a rewarded ad belongs
+  in front of that call.
+- Measured with the test pilot: 359 revives at 12 to 200 s, none hit the first
+  obstacle afterwards.
+
+### Also changed in both builds
+
+- P pauses and resumes, by letter or key position. Esc still works.
+- The smallest HUD label on phones is 11 px (was 10).

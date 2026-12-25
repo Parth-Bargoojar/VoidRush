@@ -110,6 +110,8 @@ export class VoidrushApp {
 
   private settings: Settings;
   private stats: PersistedStats;
+  /** Lifetime stats before this run, so a revived run is never counted twice. */
+  private statsBeforeRun: PersistedStats;
   private lastRun: RunStats | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private windowResizeHandler: (() => void) | null = null;
@@ -129,6 +131,7 @@ export class VoidrushApp {
   constructor() {
     this.settings = loadSettings();
     this.stats = loadStats();
+    this.statsBeforeRun = this.stats;
     this.seedOverride = seedFromLocation();
     // Illegal transitions throw in development and are ignored in production.
     this.machine = new GameStateMachine('MENU', import.meta.env.DEV);
@@ -233,6 +236,7 @@ export class VoidrushApp {
 
     this.input = new InputManager({
       onPauseToggle: () => this.handleEscape(),
+      onPauseKey: () => this.togglePause(),
       // [§9.4] Losing focus or visibility forces a pause.
       onBlur: () => this.pause(),
       isPlaying: () => this.machine.state === 'PLAYING',
@@ -500,6 +504,7 @@ export class VoidrushApp {
   startRun(): void {
     if (this.playBlocked) return;
     this.runSeed = this.seedOverride ?? ((Date.now() ^ (this.stats.totalRuns * 2654435761)) >>> 0);
+    this.statsBeforeRun = this.stats;
     this.bridge.reset();
     this.renderer?.clearObstacles();
     this.game.setSensitivity(this.settings.movementSensitivity);
@@ -515,6 +520,27 @@ export class VoidrushApp {
     // Browsers gate audio on sticky user activation, which a gesture has
     // already granted by this point, so deferring is safe.
     this.deferAudioStart();
+  }
+
+  /** The results screen may offer to carry the last run on. */
+  get canRevive(): boolean {
+    return this.machine.state === 'GAME_OVER' && this.game.canRevive;
+  }
+
+  /**
+   * Carries the crashed run on. This is the one place a revive is granted, so a
+   * rewarded ad would go in front of this call.
+   */
+  revive(): void {
+    this.gesture();
+    if (this.playBlocked || !this.canRevive || !this.game.revive()) return;
+    this.renderer?.clearObstacles();
+    this.recentreTilt();
+    this.input?.clear();
+    this.audio.setDucked(false);
+    this.audio.setCalm(false);
+    this.audio.play('GAME_START');
+    this.transition('REVIVE');
   }
 
   private deferAudioStart(): void {
@@ -760,9 +786,9 @@ export class VoidrushApp {
       this.game.score,
       this.game.time,
       this.game.topSpeed,
-      this.stats.bestScore,
+      this.statsBeforeRun.bestScore,
     );
-    this.stats = mergeStats(this.stats, this.lastRun);
+    this.stats = mergeStats(this.statsBeforeRun, this.lastRun);
     saveStats(this.stats);
     this.stats = loadStats();
 
@@ -800,6 +826,8 @@ export class VoidrushApp {
       audioUnlockMs: Math.round(this.lastUnlockMs * 100) / 100,
       runStartedAt: this.game.runStartedAt,
       renderDistance: Math.round(this.game.renderDistance * 100) / 100,
+      canRevive: this.canRevive ? 1 : 0,
+      time: Math.round(this.game.time * 100) / 100,
       impact: Math.round(this.game.impactProgress * 1000) / 1000,
       tunnelMenu: this.game.world.tunnel.profile.isMenu ? 1 : 0,
       fov: Math.round(this.renderer?.cameraController.currentFov ?? CAMERA.FOV_BASE),

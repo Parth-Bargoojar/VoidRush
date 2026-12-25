@@ -746,6 +746,24 @@ body[data-input='gamepad'] .menu-link:focus {
   width: 100%;
 }
 
+/* Results with a revive on offer. Where three do not fit in a row, the revive
+   takes the full width on top. */
+.modal__actions--revive .button--primary {
+  grid-column: 1 / -1;
+  order: -1;
+}
+
+@media (min-width: 600px) {
+  .modal__actions--revive {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .modal__actions--revive .button--primary {
+    grid-column: auto;
+    order: 0;
+  }
+}
+
 /* ------------------------------------------------------------------ *
  * Pause
  * ------------------------------------------------------------------ */
@@ -820,6 +838,15 @@ body[data-input='gamepad'] .menu-link:focus {
   font-variant-numeric: tabular-nums;
   color: var(--color-warning);
   text-shadow: 0 0 28px rgba(255, 212, 71, 0.35);
+}
+
+.revive-note {
+  margin: 0 0 var(--space-4);
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  color: #c6d2e0;
 }
 
 .results-grid {
@@ -2062,9 +2089,6 @@ code {
   .hud__combo {
     font-size: 34px;
   }
-  .hud__label {
-    font-size: 10px;
-  }
   .hud__right {
     gap: var(--space-3);
   }
@@ -2217,6 +2241,11 @@ code {
 
   .results-hero__value {
     font-size: 40px;
+  }
+
+  .revive-note {
+    margin-bottom: var(--space-2);
+    font-size: 13px;
   }
 
   .results-grid {

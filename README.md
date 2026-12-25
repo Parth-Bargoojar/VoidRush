@@ -33,6 +33,7 @@
   - **Multi-Layer Combination Obstacles**
 - 🧪 **Inspect any archetype in development:** run `npm run dev` and open `/?archetype=SERPENT` (any type name) to make every obstacle that archetype. Ignored in production builds.
 - ⚡ **Combo & Near-Miss Mechanics:** Precision reward system with proximity-based near-miss detection (+250 to +1,000 pts) and combo multipliers.
+- ❤️ **One Revive per Run:** Crash after 10 seconds or more and you can carry on once, keeping your score and speed.
 - 💡 **Realistic Lighting:** Worn paint, bare steel and glowing edges lit by the tunnel's own lamps, with reflections, HDR bloom, filmic tone mapping and real anti-aliasing. Quality steps down by itself if a device's graphics card can't keep up.
 - 🎨 **Dynamic Visual Palettes:** Seamless color transitions across 4 difficulty tiers: *Intro* (Deep Navy & Amber), *Build* (Cyan & Crimson), *Intense* (Magenta & Violet), and *Overload* (Red Warning).
 - 🔊 **Four-Theme Soundtrack:** Four original electronic themes, a new one every run. The beat gets faster and new instruments join as you speed up. All music and sound effects are synthesised live with the browser's Web Audio API.
@@ -60,6 +61,7 @@
 | `S` / `Down Arrow` | Steer Down |
 | `A` / `Left Arrow` | Steer Left |
 | `D` / `Right Arrow` | Steer Right |
+| `P` | Pause / Resume Game |
 | `ESC` | Pause / Resume Game · Close Settings & Credits |
 
 ### Tilt (phones & tablets)
@@ -117,6 +119,7 @@ The joystick is the default on phones and tablets. It is analog: a half-pushed s
    npm run test
    npm run e2e          # desktop browser pass (builds first)
    npm run e2e:mobile   # emulated phone: tilt, permission, calibration, fallbacks
+   npm run e2e:crazygames  # the CrazyGames build, embedded in another page
    ```
 
 5. **Build for production:**
@@ -133,6 +136,16 @@ TURBINE RUSH is pre-configured for one-click Vercel deployment via `vercel.json`
 1. Push your code to GitHub.
 2. Import the repository into [Vercel](https://vercel.com).
 3. Vercel automatically detects Vite and deploys your live game link.
+
+---
+
+## 🎮 Building for CrazyGames
+
+```bash
+npm run build:crazygames
+```
+
+Upload the contents of `dist-crazygames/`. It is the same game without the website's extras: no fullscreen buttons (CrazyGames provides its own), no install or update prompts, no service worker, icons or share images. The CrazyGames SDK is not included yet; it is optional for Basic Launch and required for Full Launch.
 
 ---
 

@@ -35,10 +35,10 @@ import type { ControlInfo, GameState, PersistedStats, RunStats, Settings } from 
 import './ui/ui.css';
 
 const CANVAS_LABEL =
-  'TURBINE RUSH gameplay area. Use W A S D, a game controller, device tilt or the on-screen joystick to move through incoming obstacles. Press Escape, Start or the pause button to pause.';
+  'TURBINE RUSH gameplay area. Use W A S D, a game controller, device tilt or the on-screen joystick to move through incoming obstacles. Press P, Escape, Start or the pause button to pause.';
 
 /** What happens once tilt calibration finishes. */
-type AfterCalibration = 'start' | 'resume' | 'return';
+type AfterCalibration = 'start' | 'resume' | 'revive' | 'return';
 
 const INITIAL_CONTROL: ControlInfo = Object.freeze({
   active: 'keyboard' as const,
@@ -201,15 +201,16 @@ export function App(): JSX.Element {
   }, []);
 
   /**
-   * Starts or resumes a run, calibrating tilt first when it has no neutral
+   * Starts, resumes or revives a run, calibrating tilt first when it has no neutral
    * pose. Must run synchronously inside the tap: `prepareTilt` makes the iOS
    * motion-access request before anything else can spend the gesture. Without
    * tilt it completes synchronously, exactly as before.
    */
-  const launch = useCallback((instance: VoidrushApp, next: 'start' | 'resume') => {
+  const launch = useCallback((instance: VoidrushApp, next: 'start' | 'resume' | 'revive') => {
     const go = (): void => {
       if (instance.needsCalibration) setCalibration(next);
       else if (next === 'start') instance.startRun();
+      else if (next === 'revive') instance.revive();
       else instance.resume();
     };
     const tilt = instance.prepareTilt();
@@ -221,6 +222,7 @@ export function App(): JSX.Element {
     setCalibration(null);
     if (next === 'start') instance.startRun();
     else if (next === 'resume') instance.resume();
+    else if (next === 'revive') instance.revive();
   };
 
   // Tilt was wanted but cannot be used: say why, and that touch has taken over.
@@ -346,6 +348,8 @@ export function App(): JSX.Element {
         <GameOver
           run={results}
           stats={stats}
+          canRevive={app?.canRevive ?? false}
+          onRevive={click((instance) => launch(instance, 'revive'))}
           onRestart={click((instance) => launch(instance, 'start'))}
           onMainMenu={click((instance) => instance.returnToMenu())}
           onHover={hover}

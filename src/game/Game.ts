@@ -11,13 +11,14 @@
  */
 
 import type { SoundId } from '../config/AudioConfig';
-import { CAMERA, IMPACT, SPEED, TIMING } from '../config/GameConfig';
+import { CAMERA, IMPACT, REVIVE, SPEED, TIMING } from '../config/GameConfig';
 import { BONUS } from '../config/ScoreConfig';
 import { VISUAL } from '../config/VisualConfig';
 import { nearMissTier } from './CollisionSystem';
 import { DifficultyManager, createDifficultyState } from './DifficultyManager';
 import { EMPTY_INPUT, createPlayer, effectiveLateralSpeed, resetPlayer, stepPlayer } from './Player';
 import {
+  breakCombo,
   registerBonus,
   registerClear,
   registerNearMiss,
@@ -82,6 +83,7 @@ export class Game {
   /** Slow drift used behind the main menu; kept apart from run state. */
   private menuDistance = 0;
   private impactElapsed = 0;
+  private revivesLeft = 0;
   private sensitivity: number;
   private hooks: GameHooks;
   private seed: number;
@@ -154,12 +156,40 @@ export class Game {
     this.impactElapsed = 0;
     this.topSpeed = SPEED.START;
     this.frameSkips = 0;
+    this.revivesLeft = REVIVE.PER_RUN;
     resetPlayer(this.player);
     resetScoreState(this.score);
     this.world.reset(this.seed, this.rng, effectiveLateralSpeed(this.sensitivity));
     this.difficulty.stateAt(0, this.difficultyState);
     this.phase = 'FLYING';
     this.runStartedAt = now();
+  }
+
+  /** True once a run has ended in a crash that the player may carry on from. */
+  get canRevive(): boolean {
+    return (
+      this.phase === 'ENDED' && this.revivesLeft > 0 && this.time >= REVIVE.MIN_RUN_SECONDS
+    );
+  }
+
+  /**
+   * Carries the ended run on from where it crashed: same score, time and speed,
+   * with the way ahead cleared. The combo is lost. Returns false, and changes
+   * nothing, when no revive is available.
+   */
+  revive(): boolean {
+    if (!this.canRevive) return false;
+    this.revivesLeft -= 1;
+    this.impactElapsed = 0;
+    const { player } = this;
+    player.vx = 0;
+    player.vy = 0;
+    player.prevX = player.x;
+    player.prevY = player.y;
+    breakCombo(this.score);
+    this.world.clearAhead(player, this.time, REVIVE.CLEAR_SECONDS);
+    this.phase = 'FLYING';
+    return true;
   }
 
   /**
@@ -281,6 +311,8 @@ export class Game {
   abortRun(): void {
     if (this.phase === 'FLYING' || this.phase === 'IMPACT') {
       this.phase = 'ENDED';
+      // The run stopped on a fault, not a crash: carrying on could repeat it.
+      this.revivesLeft = 0;
       this.hooks.onRunEnded?.();
     }
   }

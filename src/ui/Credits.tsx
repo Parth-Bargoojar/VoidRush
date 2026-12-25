@@ -4,6 +4,7 @@
 
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { CRAZYGAMES } from '../config/Platform';
 import { MUSIC_THEMES } from '../config/MusicThemes';
 import { Modal } from './Modal';
 
@@ -49,7 +50,7 @@ export function Credits({ onBack, onHover }: CreditsProps): JSX.Element {
 
       <p className="body-text">
         Every shape, texture, sound and note is made by code while you play. There are no image,
-        model or audio files, so the whole game works offline.
+        model or audio files{CRAZYGAMES ? '.' : ', so the whole game works offline.'}
       </p>
 
       <section className="settings-section">
@@ -71,9 +72,12 @@ export function Credits({ onBack, onHover }: CreditsProps): JSX.Element {
         <p className="built-with">{BUILT_WITH.join(' · ')}</p>
       </section>
 
-      <p className="tip">
-        Add <code>?seed=</code> and any word to the address to fly the same course every time.
-      </p>
+      {/* On CrazyGames the address belongs to their page, not to the game. */}
+      {!CRAZYGAMES && (
+        <p className="tip">
+          Add <code>?seed=</code> and any word to the address to fly the same course every time.
+        </p>
+      )}
     </Modal>
   );
 }
