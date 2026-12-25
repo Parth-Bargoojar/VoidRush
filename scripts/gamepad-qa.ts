@@ -127,6 +127,20 @@ async function waitState(page: Page, state: string, timeout = 20_000): Promise<b
   }
 }
 
+/**
+ * Waits until the ship has moved past `target` on an axis. Waiting for the
+ * movement rather than a fixed time keeps a busy computer from failing this.
+ */
+async function moved(page: Page, axis: 'playerX' | 'playerY', sign: 1 | -1, target: number): Promise<void> {
+  await page
+    .waitForFunction(
+      `(window.voidrushDiagnostics().${axis} - ${target}) * ${sign} > 0`,
+      undefined,
+      { timeout: 4_000, polling: 30 },
+    )
+    .catch(() => undefined); // the check that follows reports it
+}
+
 async function focusedText(page: Page): Promise<string> {
   return page.evaluate<string>(
     `(() => { const el = document.activeElement; if (!el || el === document.body) return ''; return (el.getAttribute('aria-label') || el.textContent || el.id || el.tagName).trim(); })()`,
@@ -182,14 +196,19 @@ async function main(): Promise<void> {
 
     await tap(page, DOWN);
     const afterDown = await focusedText(page);
-    check(afterDown === 'Settings', `D-pad down moves focus to Settings (got "${afterDown}")`);
+    check(
+      afterDown.startsWith('Daily challenge'),
+      `D-pad down moves focus to Daily challenge (got "${afterDown}")`,
+    );
     check(
       (await page.evaluate<string | undefined>('document.body.dataset.input')) === 'gamepad',
       'controller focus ring is enabled',
     );
-    await shoot(page, '01-menu-focus-settings');
-    await tap(page, DOWN);
-    check((await focusedText(page)) === 'Credits', 'D-pad down moves on to Credits');
+    await shoot(page, '01-menu-focus');
+    for (const next of ['Rewards', 'Settings', 'Credits']) {
+      await tap(page, DOWN);
+      check((await focusedText(page)).startsWith(next), `D-pad down moves on to ${next}`);
+    }
     await tap(page, A);
     check(await waitState(page, 'CREDITS'), 'A opens Credits');
     await tap(page, B);
@@ -202,7 +221,7 @@ async function main(): Promise<void> {
     await frames(page, 2);
     await setAxes(page, 0, 0);
     await frames(page, 2);
-    check((await focusedText(page)) === 'Settings', 'left stick down navigates');
+    check((await focusedText(page)).startsWith('Daily challenge'), 'left stick down navigates');
     await setAxes(page, 0, -0.9);
     await frames(page, 2);
     await setAxes(page, 0, 0);
@@ -216,7 +235,7 @@ async function main(): Promise<void> {
 
     const start = await diag(page);
     await setAxes(page, 1, 0);
-    await page.waitForTimeout(500);
+    await moved(page, 'playerX', 1, Number(start.playerX) + 0.5);
     const right = await diag(page);
     await setAxes(page, 0, 0);
     check(right.state === 'PLAYING', 'still flying after steering right');
@@ -226,7 +245,7 @@ async function main(): Promise<void> {
     );
 
     await setAxes(page, 0, -1);
-    await page.waitForTimeout(500);
+    await moved(page, 'playerY', 1, Number(right.playerY) + 0.5);
     const up = await diag(page);
     await setAxes(page, 0, 0);
     check(
@@ -235,7 +254,7 @@ async function main(): Promise<void> {
     );
 
     await setButton(page, LEFT, true);
-    await page.waitForTimeout(500);
+    await moved(page, 'playerX', -1, Number(up.playerX) - 0.5);
     const left = await diag(page);
     await setButton(page, LEFT, false);
     check(
@@ -270,6 +289,13 @@ async function main(): Promise<void> {
 
     /* ---- pause ------------------------------------------------------- */
     console.info('\n  pause');
+    // A fresh run on a course an unsteered ship survives for about 14 s: the
+    // steering above can leave it seconds from a crash.
+    await page.goto(url.replace(/seed=\d+/, 'seed=5'));
+    check(await waitState(page, 'MENU'), 'menu before the pause checks');
+    await frames(page, 5);
+    await tap(page, A);
+    check(await waitState(page, 'PLAYING'), 'a fresh run for the pause checks');
     await tap(page, START);
     check(await waitState(page, 'PAUSED'), 'Start pauses');
     await frames(page, 3);
@@ -398,14 +424,17 @@ async function main(): Promise<void> {
       const effects = await page.evaluate<number>('window.__pad.vibrationActuator.effects.length');
       check(effects > 0, `controller rumbled on impact (${effects} effect(s))`);
       await page.waitForTimeout(1200); // well past the hold-to-repeat delay
+      // Revive when this run may be carried on, otherwise Restart.
       check(
-        (await focusedText(page)) === 'Restart',
+        await page.evaluate<boolean>(
+          `document.activeElement?.matches('.screen--results .button--primary') ?? false`,
+        ),
         `held stick does not move focus on the results screen (focus: "${await focusedText(page)}")`,
       );
       await setAxes(page, 0, 0);
       await page.waitForTimeout(500); // results buttons arm after 450 ms
       await tap(page, A);
-      check(await waitState(page, 'PLAYING'), 'A restarts from the results screen');
+      check(await waitState(page, 'PLAYING'), 'A flies on from the results screen');
     }
 
     /* ---- back to the menu -------------------------------------------- */
@@ -426,7 +455,7 @@ async function main(): Promise<void> {
     await frames(page, 2);
     await page.evaluate('window.__pad.axes[9] = 3.2857'); // neutral
     await frames(page, 2);
-    check((await focusedText(page)) === 'Settings', 'hat D-pad navigates on a generic pad');
+    check((await focusedText(page)).startsWith('Daily challenge'), 'hat D-pad navigates on a generic pad');
     await page.evaluate('window.__pad.axes[9] = -1'); // hat up
     await frames(page, 2);
     await page.evaluate('window.__pad.axes[9] = 3.2857');
@@ -435,7 +464,7 @@ async function main(): Promise<void> {
     check(await waitState(page, 'PLAYING'), 'button 0 starts a run on a generic pad');
     const g0 = await diag(page);
     await setAxes(page, 1, 0);
-    await page.waitForTimeout(500);
+    await moved(page, 'playerX', 1, Number(g0.playerX) + 0.5);
     const g1 = await diag(page);
     await setAxes(page, 0, 0);
     check(Number(g1.playerX) > Number(g0.playerX) + 0.5, 'generic pad stick steers');

@@ -243,6 +243,12 @@ export interface ScoreState {
   maxCombo: number;
   obstaclesCleared: number;
   nearMisses: number;
+  /** Near misses in the closest tier. */
+  closeCalls: number;
+  /** Bonus ways through taken, such as a split gate's thread slot. */
+  threads: number;
+  /** Energy collected this run. Worth no points. */
+  energy: number;
   /** Survival milestone multiplier in force: 1, 1.5, 2 or 3. */
   survivalMultiplier: number;
 }
@@ -254,14 +260,27 @@ export interface RunStats {
   obstaclesCleared: number;
   nearMisses: number;
   topSpeed: number;
+  closeCalls: number;
+  threads: number;
+  energy: number;
   isNewBest: boolean;
+  /** The best score before this run; zero on the first. */
+  previousBest: number;
 }
 
 /* ------------------------------------------------------------------ *
  * Application state
  * ------------------------------------------------------------------ */
 
-export type GameState = 'MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER' | 'SETTINGS' | 'CREDITS';
+export type GameState =
+  | 'MENU'
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'GAME_OVER'
+  | 'SETTINGS'
+  | 'CREDITS'
+  | 'DAILY'
+  | 'REWARDS';
 
 /** Engine-internal run phase. Distinct from the app-level GameState. */
 export type RunPhase = 'IDLE' | 'FLYING' | 'IMPACT' | 'ENDED';
@@ -367,7 +386,7 @@ export interface PersistedStats {
 
 export interface HudEvent {
   id: number;
-  kind: 'NEAR_MISS' | 'COMBO' | 'MILESTONE' | 'BONUS';
+  kind: 'NEAR_MISS' | 'COMBO' | 'MILESTONE' | 'BONUS' | 'MISSION';
   label: string;
   value: number;
 }
@@ -382,5 +401,7 @@ export interface HudSnapshot {
   visualIntensity: number;
   /** Survival milestone multiplier in force. */
   survivalMultiplier: number;
+  /** Energy collected this run. */
+  energy: number;
   events: readonly HudEvent[];
 }

@@ -24,6 +24,7 @@ const INITIAL: HudSnapshot = Object.freeze({
   tier: 'INTRO' as DifficultyTier,
   visualIntensity: 0,
   survivalMultiplier: 1,
+  energy: 0,
   events: EMPTY_EVENTS,
 });
 
@@ -83,6 +84,7 @@ export class GameBridge {
       tier: DifficultyTier;
       visualIntensity: number;
       survivalMultiplier: number;
+      energy: number;
     },
     now: number,
   ): boolean {
@@ -107,6 +109,7 @@ export class GameBridge {
       previous.timeSeconds === seconds &&
       previous.tier === values.tier &&
       previous.survivalMultiplier === values.survivalMultiplier &&
+      previous.energy === values.energy &&
       Math.abs(previous.visualIntensity - values.visualIntensity) < 0.02
     ) {
       return false;
@@ -120,6 +123,7 @@ export class GameBridge {
       tier: values.tier,
       visualIntensity: values.visualIntensity,
       survivalMultiplier: values.survivalMultiplier,
+      energy: values.energy,
       events:
         this.pending.length === 0
           ? EMPTY_EVENTS

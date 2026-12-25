@@ -18,6 +18,7 @@
 import { PALETTES, VISUAL, type PaletteSpec } from '../config/VisualConfig';
 import { brightenForContrast, contrastRatio, lerpColor, scaleColor } from '../utils/Color';
 import type { DifficultyTier } from '../types';
+import { THEMES } from '../config/Looks';
 import { TIER_PALETTE } from '../config/VisualConfig';
 
 /** A palette after the readability rule has been applied. */
@@ -74,8 +75,17 @@ export const RESOLVED_PALETTES: ReadonlyArray<ResolvedPalette> = Object.freeze(
   PALETTES.map(resolve),
 );
 
-export function paletteForTier(tier: DifficultyTier): ResolvedPalette {
-  return RESOLVED_PALETTES[TIER_PALETTE[tier]] ?? RESOLVED_PALETTES[0]!;
+/** Every tunnel theme's palettes after the readability rule, by theme id. */
+export const THEME_PALETTES: ReadonlyMap<string, ReadonlyArray<ResolvedPalette>> = new Map(
+  THEMES.map((theme) => [
+    theme.id,
+    theme.palettes === PALETTES ? RESOLVED_PALETTES : Object.freeze(theme.palettes.map(resolve)),
+  ]),
+);
+
+export function paletteForTier(tier: DifficultyTier, theme?: string): ResolvedPalette {
+  const palettes = (theme && THEME_PALETTES.get(theme)) || RESOLVED_PALETTES;
+  return palettes[TIER_PALETTE[tier]] ?? RESOLVED_PALETTES[0]!;
 }
 
 /** A palette part-way between two others, for the three-second cross-fade. */

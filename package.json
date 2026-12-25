@@ -20,6 +20,7 @@
     "og": "tsx scripts/generate-og.ts",
     "e2e:pwa": "npm run build && tsx scripts/pwa-qa.ts",
     "e2e:gamepad": "npm run build && tsx scripts/gamepad-qa.ts",
+    "e2e:progress": "npm run build && tsx scripts/progress-qa.ts",
     "e2e:crazygames": "npm run build:crazygames && tsx scripts/crazygames-qa.ts"
   },
   "dependencies": {

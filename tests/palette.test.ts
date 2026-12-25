@@ -5,7 +5,13 @@
 
 import { describe, expect, it } from 'vitest';
 import { PALETTES, TIER_PALETTE, VISUAL } from '../src/config/VisualConfig';
-import { RESOLVED_PALETTES, blendPalettes, paletteForTier } from '../src/rendering/Palettes';
+import { THEMES } from '../src/config/Looks';
+import {
+  RESOLVED_PALETTES,
+  THEME_PALETTES,
+  blendPalettes,
+  paletteForTier,
+} from '../src/rendering/Palettes';
 import {
   brightenForContrast,
   contrastRatio,
@@ -46,14 +52,24 @@ describe('colour maths', () => {
   });
 });
 
+/** Every palette a player can meet: the originals and the unlockable themes. */
+const ALL_PALETTES = [...THEME_PALETTES.values()].flat();
+
 describe('resolved palettes', () => {
+  it('has four phases for every tunnel theme, each its own', () => {
+    expect(ALL_PALETTES.length).toBe(THEMES.length * 4);
+    expect(new Set(ALL_PALETTES.map((palette) => palette.id)).size).toBe(ALL_PALETTES.length);
+    expect(paletteForTier('BUILD', 'ember').id).toBe('ember-2');
+    expect(paletteForTier('BUILD', 'no-such-theme').id).toBe('B');
+  });
+
   it('provides one resolved palette per design palette', () => {
     expect(RESOLVED_PALETTES.length).toBe(PALETTES.length);
     expect(RESOLVED_PALETTES.length).toBe(4);
   });
 
   it('clears the obstacle contrast threshold in every palette', () => {
-    for (const palette of RESOLVED_PALETTES) {
+    for (const palette of ALL_PALETTES) {
       const primary = contrastRatio(palette.obstaclePrimary, palette.tunnelBase);
       const secondary = contrastRatio(palette.obstacleSecondary, palette.tunnelBase);
       const accent = contrastRatio(palette.obstacleAccent, palette.tunnelBase);
@@ -70,7 +86,7 @@ describe('resolved palettes', () => {
   });
 
   it('lights the tunnel with pale lamps, so obstacles keep their own colour', () => {
-    for (const palette of RESOLVED_PALETTES) {
+    for (const palette of ALL_PALETTES) {
       // Haze must stay darker than anything the player has to see against it.
       expect(contrastRatio(palette.obstaclePrimary, palette.haze)).toBeGreaterThanOrEqual(
         VISUAL.MIN_OBSTACLE_CONTRAST,
@@ -85,7 +101,7 @@ describe('resolved palettes', () => {
   });
 
   it('keeps the background no brighter than the tunnel', () => {
-    for (const palette of RESOLVED_PALETTES) {
+    for (const palette of ALL_PALETTES) {
       expect(relativeLuminance(palette.background)).toBeLessThanOrEqual(
         relativeLuminance(palette.tunnelBase) + 1e-9,
       );

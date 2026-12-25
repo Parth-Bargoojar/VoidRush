@@ -17,7 +17,11 @@ export function buildRunStats(
     obstaclesCleared: score.obstaclesCleared,
     nearMisses: score.nearMisses,
     topSpeed,
+    closeCalls: score.closeCalls,
+    threads: score.threads,
+    energy: score.energy,
     isNewBest: Math.round(score.score) > bestScore,
+    previousBest: bestScore,
   };
 }
 

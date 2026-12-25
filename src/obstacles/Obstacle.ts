@@ -114,6 +114,8 @@ export abstract class BaseObstacle implements Obstacle {
 
   /** Absolute simulation time at which this body reaches z = 0. */
   tCross = 0;
+  /** Forward speed at the crossing, as the generator planned it. */
+  plannedSpeed = 1;
   /**
    * Accumulated run distance at which this body reaches z = 0. Position is
    * derived from this rather than integrated, so an obstacle's Z is an exact
@@ -160,6 +162,7 @@ export abstract class BaseObstacle implements Obstacle {
     this.id = config.id;
     this.z = config.z;
     this.tCross = config.tCross;
+    this.plannedSpeed = config.speed;
     this.plannedX = config.targetX;
     this.plannedY = config.targetY;
     this.plannedHalf = config.openingHalf;

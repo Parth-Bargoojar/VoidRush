@@ -223,7 +223,7 @@ describe('engine to React bridge', () => {
     timeSeconds: 0,
     tier: 'INTRO' as const,
     visualIntensity: 0.15,
-    survivalMultiplier: 1,
+    survivalMultiplier: 1, energy: 0,
   };
 
   it('publishes a stable snapshot reference when nothing displayed changed', () => {

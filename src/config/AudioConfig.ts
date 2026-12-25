@@ -16,6 +16,9 @@ export type SoundId =
   | 'NEAR_MISS'
   | 'COMBO_UP'
   | 'COLLISION'
+  | 'ENERGY'
+  | 'ENERGY_BIG'
+  | 'REWARD'
   | 'GAME_OVER';
 
 export interface SoundSpec {
@@ -60,6 +63,18 @@ export const SOUNDS: Readonly<Record<SoundId, SoundSpec>> = Object.freeze({
   COMBO_UP: Object.freeze({
     wave: 'square', freq: 660, freqTo: 1320, gain: 0.1,
     attack: 0.004, duration: 0.22, noise: 0, cutoff: 6000,
+  }),
+  ENERGY: Object.freeze({
+    wave: 'sine', freq: 784, freqTo: 1046, gain: 0.07,
+    attack: 0.002, duration: 0.1, noise: 0, cutoff: 7000,
+  }),
+  ENERGY_BIG: Object.freeze({
+    wave: 'triangle', freq: 988, freqTo: 1976, gain: 0.13,
+    attack: 0.002, duration: 0.24, noise: 0, cutoff: 9000,
+  }),
+  REWARD: Object.freeze({
+    wave: 'triangle', freq: 523, freqTo: 1568, gain: 0.16,
+    attack: 0.006, duration: 0.42, noise: 0, cutoff: 8000,
   }),
   COLLISION: Object.freeze({
     wave: 'sawtooth', freq: 140, freqTo: 40, gain: 0.34,

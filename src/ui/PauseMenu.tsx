@@ -8,13 +8,17 @@
 
 import { Crosshair, Hand, Home, Maximize, Minimize, Play, RotateCcw, Settings } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import type { MissionView } from '../progress/Progress';
 import { formatNumber, formatTime } from '../utils/MathUtils';
 import { fullscreenSupported, toggleFullscreen, useFullscreen } from './device';
+import { MissionList } from './MissionList';
 import { Modal } from './Modal';
 
 interface PauseMenuProps {
   score: number;
   timeSeconds: number;
+  /** Missions with this run counted in. Hidden where the screen is short. */
+  missions: readonly MissionView[];
   onResume: () => void;
   onRestart: () => void;
   onMainMenu: () => void;
@@ -32,6 +36,7 @@ interface PauseMenuProps {
 export function PauseMenu({
   score,
   timeSeconds,
+  missions,
   onResume,
   onRestart,
   onMainMenu,
@@ -75,6 +80,10 @@ export function PauseMenu({
           {note}
         </p>
       )}
+
+      <div className="pause-missions">
+        <MissionList missions={missions} />
+      </div>
 
       <div className="pause-actions">
         <button

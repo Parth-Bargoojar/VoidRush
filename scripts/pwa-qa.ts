@@ -214,7 +214,15 @@ try {
   await page.keyboard.press('Escape');
   await waitFor(page, stateIs('PAUSED'));
   const banner = page.locator('.pwa-banner');
-  check(await banner.isVisible({ timeout: 5000 }).catch(() => false), 'update banner shown when paused');
+  await banner.waitFor({ state: 'attached', timeout: 5000 }).catch(() => undefined);
+  check(!(await banner.isVisible()), 'update banner keeps off the pause buttons on a short screen');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  check(await banner.isVisible(), 'update banner shown when paused, where there is room');
+  const mainMenu = page.locator('.modal button', { hasText: 'Main Menu' });
+  check(
+    await mainMenu.click({ trial: true, timeout: 3000 }).then(() => true, () => false),
+    'and the pause buttons can still be pressed',
+  );
   check(
     (await banner.textContent())?.includes('Updating ends the current run') ?? false,
     'pause banner warns the run will end',

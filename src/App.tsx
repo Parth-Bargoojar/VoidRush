@@ -11,11 +11,15 @@ import { VoidrushApp, type GamepadInfo } from './app/AppState';
 import type { GamepadAction } from './input/GamepadInput';
 import { DEFAULT_STATS } from './persistence/ScoreStorage';
 import { DEFAULT_SETTINGS } from './persistence/SettingsStorage';
+import type { LookKind } from './config/Looks';
+import { createProgress, type Progress, type RunReport } from './progress/Progress';
 import { Credits } from './ui/Credits';
+import { Daily } from './ui/Daily';
 import { GameOver } from './ui/GameOver';
 import { HUD } from './ui/HUD';
 import { MainMenu } from './ui/MainMenu';
 import { PauseMenu } from './ui/PauseMenu';
+import { Rewards } from './ui/Rewards';
 import { RotateGate } from './ui/RotateGate';
 import { SettingsMenu } from './ui/SettingsMenu';
 import { TouchControls } from './ui/TouchControls';
@@ -38,7 +42,9 @@ const CANVAS_LABEL =
   'TURBINE RUSH gameplay area. Use W A S D, a game controller, device tilt or the on-screen joystick to move through incoming obstacles. Press P, Escape, Start or the pause button to pause.';
 
 /** What happens once tilt calibration finishes. */
-type AfterCalibration = 'start' | 'resume' | 'revive' | 'return';
+type AfterCalibration = Launch | 'return';
+/** The ways into a run: normal, today's challenge, the same kind again, or carrying on. */
+type Launch = 'start' | 'daily' | 'restart' | 'resume' | 'revive';
 
 const INITIAL_CONTROL: ControlInfo = Object.freeze({
   active: 'keyboard' as const,
@@ -56,7 +62,8 @@ export function App(): JSX.Element {
   const [state, setState] = useState<GameState>('MENU');
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [stats, setStats] = useState<PersistedStats>(DEFAULT_STATS);
-  const [results, setResults] = useState<RunStats | null>(null);
+  const [results, setResults] = useState<{ run: RunStats; report: RunReport } | null>(null);
+  const [progress, setProgress] = useState<Progress>(createProgress);
   const [fatal, setFatal] = useState<string | null>(null);
   const [control, setControl] = useState<ControlInfo>(INITIAL_CONTROL);
   const [calibration, setCalibration] = useState<AfterCalibration | null>(null);
@@ -106,7 +113,10 @@ export function App(): JSX.Element {
         case 'start': {
           const resume = document.querySelector<HTMLElement>('.pause-actions__resume');
           if (!calibrating && app.state === 'PAUSED' && resume) resume.click();
-          else if (!calibrating && (app.state === 'SETTINGS' || app.state === 'CREDITS')) {
+          else if (
+            !calibrating &&
+            (app.state === 'SETTINGS' || app.state === 'CREDITS' || app.state === 'REWARDS')
+          ) {
             if (!closeTopDialog()) app.handleEscape();
           } else activate();
           break;
@@ -124,7 +134,8 @@ export function App(): JSX.Element {
       onStateChange: setState,
       onSettingsChange: setSettings,
       onStatsChange: setStats,
-      onRunEnd: setResults,
+      onRunEnd: (run, report) => setResults({ run, report }),
+      onProgressChange: setProgress,
       onFatal: setFatal,
       onControlChange: setControl,
       onGamepadAction,
@@ -206,12 +217,10 @@ export function App(): JSX.Element {
    * motion-access request before anything else can spend the gesture. Without
    * tilt it completes synchronously, exactly as before.
    */
-  const launch = useCallback((instance: VoidrushApp, next: 'start' | 'resume' | 'revive') => {
+  const launch = useCallback((instance: VoidrushApp, next: Launch) => {
     const go = (): void => {
       if (instance.needsCalibration) setCalibration(next);
-      else if (next === 'start') instance.startRun();
-      else if (next === 'revive') instance.revive();
-      else instance.resume();
+      else enterRun(instance, next);
     };
     const tilt = instance.prepareTilt();
     if (tilt) void tilt.then(go);
@@ -220,9 +229,18 @@ export function App(): JSX.Element {
 
   const afterCalibration = (instance: VoidrushApp, next: AfterCalibration): void => {
     setCalibration(null);
-    if (next === 'start') instance.startRun();
-    else if (next === 'resume') instance.resume();
-    else if (next === 'revive') instance.revive();
+    if (next !== 'return') enterRun(instance, next);
+  };
+
+  /** Leaves the menu for a run. */
+  const takeOff = (instance: VoidrushApp, next: Launch): void => {
+    // Motion access first: iOS prompts only from an unspent gesture.
+    launch(instance, next);
+    // Phones lose a fifth of the screen to browser chrome; take it back while
+    // the tap still counts as a user gesture, and hold the screen in landscape
+    // so tilting the phone mid-run cannot flip the view.
+    if (landscapeRequired()) void lockLandscape();
+    else if (touchDetected) void enterFullscreen();
   };
 
   // Tilt was wanted but cannot be used: say why, and that touch has taken over.
@@ -307,20 +325,16 @@ export function App(): JSX.Element {
       {state === 'MENU' && calibration === null && (
         <MainMenu
           stats={stats}
+          progress={progress}
+          today={app?.today ?? ''}
           touch={showTouchControls}
           tilt={tiltSteering}
           gamepad={gamepad.connected}
           controlNote={controlNote}
           side={settings.joystickSide}
-          onPlay={click((instance) => {
-            // Motion access first: iOS prompts only from an unspent gesture.
-            launch(instance, 'start');
-            // Phones lose a fifth of the screen to browser chrome; take it back
-            // while the tap still counts as a user gesture, and hold the screen
-            // in landscape so tilting the phone mid-run cannot flip the view.
-            if (landscapeRequired()) void lockLandscape();
-            else if (touchDetected) void enterFullscreen();
-          })}
+          onPlay={click((instance) => takeOff(instance, 'start'))}
+          onDaily={click((instance) => instance.openDaily())}
+          onRewards={click((instance) => instance.openRewards())}
           onSettings={click((instance) => instance.openSettings())}
           onCredits={click((instance) => instance.openCredits())}
           onInstallClick={() => appRef.current?.playSound('UI_CLICK')}
@@ -332,10 +346,11 @@ export function App(): JSX.Element {
         <PauseMenu
           score={snapshot.score}
           timeSeconds={snapshot.timeSeconds}
+          missions={app?.missionsNow() ?? []}
           tilt={tiltSteering}
           note={pauseNote}
           onResume={click((instance) => launch(instance, 'resume'))}
-          onRestart={click((instance) => launch(instance, 'start'))}
+          onRestart={click((instance) => launch(instance, 'restart'))}
           onMainMenu={click((instance) => instance.returnToMenu())}
           onSettings={click((instance) => instance.openSettings())}
           onRecalibrate={click(() => setCalibration('return'))}
@@ -346,11 +361,12 @@ export function App(): JSX.Element {
 
       {state === 'GAME_OVER' && results && calibration === null && (
         <GameOver
-          run={results}
-          stats={stats}
+          run={results.run}
+          report={results.report}
+          progress={progress}
           canRevive={app?.canRevive ?? false}
           onRevive={click((instance) => launch(instance, 'revive'))}
-          onRestart={click((instance) => launch(instance, 'start'))}
+          onRestart={click((instance) => launch(instance, 'restart'))}
           onMainMenu={click((instance) => instance.returnToMenu())}
           onHover={hover}
         />
@@ -377,6 +393,29 @@ export function App(): JSX.Element {
             if (instance.controlInfo.active === 'tilt') setCalibration('return');
           })}
           onReset={click((instance) => instance.resetSettings())}
+          onBack={click((instance) => instance.back())}
+          onHover={hover}
+        />
+      )}
+
+      {state === 'DAILY' && calibration === null && app && (
+        <Daily
+          progress={progress}
+          today={app.today}
+          onFly={click((instance) => takeOff(instance, 'daily'))}
+          onBack={click((instance) => instance.back())}
+          onHover={hover}
+        />
+      )}
+
+      {state === 'REWARDS' && (
+        <Rewards
+          progress={progress}
+          onPreview={(kind: LookKind, id: string) => {
+            appRef.current?.playSound('UI_CLICK');
+            appRef.current?.previewLook(kind, id);
+          }}
+          onChoose={(kind: LookKind, id: string) => appRef.current?.chooseLook(kind, id)}
           onBack={click((instance) => instance.back())}
           onHover={hover}
         />
@@ -413,6 +452,14 @@ export function App(): JSX.Element {
   );
 }
 
+function enterRun(instance: VoidrushApp, next: Launch): void {
+  if (next === 'start') instance.startRun();
+  else if (next === 'daily') instance.startRun(true);
+  else if (next === 'restart') instance.restartRun();
+  else if (next === 'revive') instance.revive();
+  else instance.resume();
+}
+
 /** Placeholders used for the single render before the controller exists. */
 const EMPTY_SUBSCRIBE = (): (() => void) => () => undefined;
 const EMPTY_SNAPSHOT = (): ReturnType<VoidrushApp['bridge']['getSnapshot']> => FALLBACK_SNAPSHOT;
@@ -424,5 +471,6 @@ const FALLBACK_SNAPSHOT = Object.freeze({
   tier: 'INTRO' as const,
   visualIntensity: 0,
   survivalMultiplier: 1,
+  energy: 0,
   events: Object.freeze([]),
 });

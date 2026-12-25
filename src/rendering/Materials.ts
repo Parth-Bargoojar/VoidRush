@@ -14,7 +14,7 @@
  *   bonus     glowing edge of the harder, better-paid opening
  */
 
-import { AdditiveBlending, DoubleSide, ShaderMaterial, type IUniform } from 'three';
+import { AdditiveBlending, Color, DoubleSide, ShaderMaterial, type IUniform } from 'three';
 import { WORLD } from '../config/GameConfig';
 import { TUNNEL } from '../config/TunnelConfig';
 import { VISUAL } from '../config/VisualConfig';
@@ -379,15 +379,22 @@ void main() {
 const STREAK_VERTEX = /* glsl */ `
 uniform float uStreakDistance;
 uniform float uStreakLength;
+uniform float uStreakWidth;
+uniform float uStreakRainbow;
+uniform vec3 uStreakA;
+uniform vec3 uStreakB;
 attribute vec4 iPlace;
 varying float vAlpha;
+varying vec3 vColour;
 
 void main() {
   const float SPAN = 160.0;
   float z = 4.0 - mod( iPlace.y - uStreakDistance, SPAN );
   vec2 dir = vec2( cos( iPlace.x ), sin( iPlace.x ) );
   vec2 across = vec2( -dir.y, dir.x );
-  vec3 p = vec3( dir * iPlace.z + across * position.x * 0.018, z - position.z * uStreakLength );
+  vec3 p = vec3( dir * iPlace.z + across * position.x * 0.018 * uStreakWidth, z - position.z * uStreakLength );
+  vec3 rainbow = 0.5 + 0.5 * cos( iPlace.x + vec3( 0.0, 2.0944, 4.1888 ) );
+  vColour = mix( mix( uStreakA, uStreakB, step( 0.5, fract( iPlace.y * 7.31 ) ) ), rainbow * rainbow, uStreakRainbow );
   vAlpha = iPlace.w * smoothstep( -SPAN, -SPAN * 0.4, z ) * smoothstep( 0.0, -14.0, z );
   gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 );
 }
@@ -395,13 +402,66 @@ void main() {
 
 const STREAK_FRAGMENT = /* glsl */ `
 uniform vec3 uLight;
+uniform float uStreakGlow;
+uniform float uStreakTint;
 varying float vAlpha;
-void main() { gl_FragColor = vec4( uLight * vAlpha * ${glslFloat(VISUAL.STREAK_GLOW)}, 1.0 ); }
+varying vec3 vColour;
+void main() {
+  vec3 colour = mix( uLight, vColour, uStreakTint );
+  gl_FragColor = vec4( colour * vAlpha * uStreakGlow * ${glslFloat(VISUAL.STREAK_GLOW)}, 1.0 );
+}
+`;
+
+/**
+ * Energy cells: gems turning on the spot, lit from within. iPlace is (x, y,
+ * depth, size); a negative size marks a risky cell, which burns brighter.
+ */
+const ENERGY_VERTEX = /* glsl */ `
+uniform float uTime;
+attribute vec4 iPlace;
+varying vec3 vPos;
+varying vec3 vNormal;
+varying float vRisk;
+
+void main() {
+  float spin = uTime * 2.6 + iPlace.x * 1.7;
+  float c = cos( spin );
+  float s = sin( spin );
+  mat3 turn = mat3( c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c );
+  vPos = turn * position * vec3( 1.0, 1.35, 1.0 ) * abs( iPlace.w ) + iPlace.xyz;
+  vNormal = turn * normal;
+  vRisk = step( iPlace.w, 0.0 );
+  gl_Position = projectionMatrix * viewMatrix * vec4( vPos, 1.0 );
+}
+`;
+
+const ENERGY_FRAGMENT = /* glsl */ `
+${FRAGMENT_COMMON}
+uniform vec3 uEnergy;
+varying vec3 vPos;
+varying vec3 vNormal;
+varying float vRisk;
+
+void main() {
+  vec3 n = normalize( vNormal );
+  float facing = max( dot( n, normalize( uCamera - vPos ) ), 0.0 );
+  vec3 hot = mix( uEnergy, vec3( 1.0 ), 0.16 * facing * facing );
+  float glow = mix( ${glslFloat(VISUAL.ENERGY_GLOW)}, ${glslFloat(VISUAL.ENERGY_RISK_GLOW)}, vRisk );
+  vec3 colour = hot * glow * ( 0.35 + 0.85 * facing );
+  gl_FragColor = vec4( applyHaze( colour, vPos, hazeAmount( vPos ) * 0.8 ), 1.0 );
+}
 `;
 
 export const STREAK_UNIFORMS = {
   uStreakDistance: { value: 0 },
   uStreakLength: { value: 1 },
+  uStreakWidth: { value: 1 },
+  uStreakGlow: { value: 1 },
+  /** 0 takes the tunnel's own light, 1 the style's colours. */
+  uStreakTint: { value: 0 },
+  uStreakRainbow: { value: 0 },
+  uStreakA: { value: new Color() },
+  uStreakB: { value: new Color() },
 };
 
 /** The full material set. */
@@ -438,6 +498,11 @@ export const MATERIALS = Object.freeze({
     transparent: true,
     depthWrite: false,
     side: DoubleSide,
+  }),
+  energy: new ShaderMaterial({
+    uniforms: SHARED,
+    vertexShader: ENERGY_VERTEX,
+    fragmentShader: ENERGY_FRAGMENT,
   }),
 });
 

@@ -34,6 +34,9 @@
 - 🧪 **Inspect any archetype in development:** run `npm run dev` and open `/?archetype=SERPENT` (any type name) to make every obstacle that archetype. Ignored in production builds.
 - ⚡ **Combo & Near-Miss Mechanics:** Precision reward system with proximity-based near-miss detection (+250 to +1,000 pts) and combo multipliers.
 - ❤️ **One Revive per Run:** Crash after 10 seconds or more and you can carry on once, keeping your score and speed.
+- 🔋 **Energy & Unlocks:** Collect green energy cells in flight; the big ones sit close to an obstacle's edge. Spend energy on 4 extra tunnel themes and 4 light-streak styles, which can be tried on before buying. Looks only, never an advantage.
+- 🎯 **Missions:** Three small goals at a time, so short runs still earn something. Finished ones are replaced with harder ones that pay more.
+- 📅 **Daily Challenge:** One course a day, the same for everyone, with a streak that raises the reward for each day in a row.
 - 💡 **Realistic Lighting:** Worn paint, bare steel and glowing edges lit by the tunnel's own lamps, with reflections, HDR bloom, filmic tone mapping and real anti-aliasing. Quality steps down by itself if a device's graphics card can't keep up.
 - 🎨 **Dynamic Visual Palettes:** Seamless color transitions across 4 difficulty tiers: *Intro* (Deep Navy & Amber), *Build* (Cyan & Crimson), *Intense* (Magenta & Violet), and *Overload* (Red Warning).
 - 🔊 **Four-Theme Soundtrack:** Four original electronic themes, a new one every run. The beat gets faster and new instruments join as you speed up. All music and sound effects are synthesised live with the browser's Web Audio API.
@@ -99,8 +102,8 @@ The joystick is the default on phones and tablets. It is analog: a half-pushed s
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/Parth-Bargoojar/VoidRush.git
-   cd VoidRush
+   git clone https://github.com/Parth-Bargoojar/TurbineRush.git
+   cd TurbineRush
    ```
 
 2. **Install dependencies:**
@@ -120,6 +123,7 @@ The joystick is the default on phones and tablets. It is analog: a half-pushed s
    npm run e2e          # desktop browser pass (builds first)
    npm run e2e:mobile   # emulated phone: tilt, permission, calibration, fallbacks
    npm run e2e:crazygames  # the CrazyGames build, embedded in another page
+   npm run e2e:progress    # energy, missions, unlocks and the daily challenge
    ```
 
 5. **Build for production:**

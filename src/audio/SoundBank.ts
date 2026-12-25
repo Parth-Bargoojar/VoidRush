@@ -118,8 +118,9 @@ function noiseBuffer(context: BaseAudioContext, duration: number): AudioBuffer {
   return buffer;
 }
 
-export function specFor(id: SoundId): SoundSpec {
-  return SOUNDS[id];
+export function specFor(id: SoundId, pitch = 1): SoundSpec {
+  const spec = SOUNDS[id];
+  return pitch === 1 ? spec : { ...spec, freq: spec.freq * pitch, freqTo: spec.freqTo * pitch };
 }
 
 export const MAX_VOICES = AUDIO.MAX_VOICES;

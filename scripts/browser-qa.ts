@@ -358,12 +358,15 @@ async function main(): Promise<void> {
     check(ended.phase === 'ENDED', 'collision ends the run');
     check(Number(ended.impact) === 1, 'collision feedback completed before the results screen');
 
-    for (const label of ['Score', 'Time', 'Best', 'Max Combo', 'Obstacles', 'Near Misses']) {
+    for (const label of ['Score', 'Time', 'Combo', 'Obstacles', 'Near misses']) {
       check(
         (await page.locator('.stat__label', { hasText: label }).count()) > 0,
         `results screen shows ${label}`,
       );
     }
+
+    check((await page.locator('.best-bar').innerText()).trim() !== '', 'results compare the score with the best');
+    check((await page.locator('.screen--results .mission').count()) === 3, 'results show three missions');
 
     /* ---- restart ------------------------------------------------------- */
     currentStep = 'restart';

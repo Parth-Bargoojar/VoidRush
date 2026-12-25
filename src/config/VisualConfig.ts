@@ -114,6 +114,8 @@ export const TIER_PALETTE: Readonly<Record<DifficultyTier, number>> = Object.fre
 export const VISUAL = frozen({
   /** Seconds a palette cross-fade takes. */
   PALETTE_LERP_SECONDS: 3,
+  /** The same when the player puts on another tunnel theme. */
+  THEME_LERP_SECONDS: 0.5,
   /**
    * Minimum luminance contrast between obstacle geometry and the tunnel base.
    * Checked numerically by tests, not by eye. The tunnel base is darkened
@@ -143,6 +145,10 @@ export const VISUAL = frozen({
   HAZE_DISTANCE: 230,
 
   BONUS_COLOR: 0x5dffb0,
+  /** Energy cells share the bonus green: whatever the theme, green is worth going for. */
+  ENERGY_COLOR: 0x18f07c,
+  ENERGY_GLOW: 1.5,
+  ENERGY_RISK_GLOW: 2.2,
 
   BLOOM_STRENGTH: 0.55,
   /** Linear brightness above which light spills into the bloom. */

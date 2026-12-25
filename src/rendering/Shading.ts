@@ -72,6 +72,7 @@ export const SHARED_UNIFORMS = {
   uSecondary: { value: new Color() },
   uAccent: { value: new Color() },
   uBonus: { value: new Color(VISUAL.BONUS_COLOR) },
+  uEnergy: { value: new Color(VISUAL.ENERGY_COLOR) },
   /** Fog start and end of the final fade that hides the spawn plane. */
   uFade: { value: new Vector2(RENDER.FOG_NEAR, RENDER.FOG_FAR) },
 };

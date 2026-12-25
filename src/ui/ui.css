@@ -827,7 +827,7 @@ body[data-input='gamepad'] .menu-link:focus {
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) 0 var(--space-6);
+  padding: var(--space-2) 0 var(--space-4);
   text-align: center;
 }
 
@@ -841,7 +841,7 @@ body[data-input='gamepad'] .menu-link:focus {
 }
 
 .revive-note {
-  margin: 0 0 var(--space-4);
+  margin: var(--space-3) 0 0;
   font-size: 14px;
   line-height: 1.4;
   text-align: center;
@@ -851,7 +851,7 @@ body[data-input='gamepad'] .menu-link:focus {
 
 .results-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: var(--space-2);
 }
 
@@ -888,7 +888,9 @@ body[data-input='gamepad'] .menu-link:focus {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: none;
   height: 28px;
+  white-space: nowrap;
   padding: 0 var(--space-3);
   border-radius: var(--radius-full);
   background: rgba(57, 229, 140, 0.14);
@@ -1988,6 +1990,446 @@ code {
   border: 0;
 }
 
+/* ------------------------------------------------------------------ *
+ * Energy, missions, rewards and the daily challenge
+ * ------------------------------------------------------------------ */
+
+.meter {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: rgba(190, 212, 240, 0.16);
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-info);
+}
+
+.meter > .meter__fill--best {
+  background: var(--color-success);
+}
+
+.balance {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 var(--space-4);
+  font-size: 15px;
+  color: #c6d2e0;
+}
+
+.modal__header .balance {
+  margin: 0 0 0 auto;
+  min-height: 34px;
+}
+
+.balance > svg,
+.mission__reward svg {
+  color: var(--color-success);
+}
+
+.balance strong {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-white);
+}
+
+.balance__streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-weight: 700;
+  color: var(--color-warning);
+}
+
+.missions {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mission {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.mission__label {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-text-primary);
+}
+
+.mission__reward,
+.mission__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+
+.mission__count {
+  font-size: 13px;
+  font-weight: 600;
+  color: #9fadbd;
+}
+
+.mission--done {
+  border-color: rgba(57, 229, 140, 0.5);
+  background: rgba(57, 229, 140, 0.08);
+}
+
+.mission--done .meter > span {
+  background: var(--color-success);
+}
+
+.mission--done .mission__count {
+  color: var(--color-success);
+}
+
+.modal--rewards .tip {
+  margin-top: var(--space-4);
+}
+
+.looks {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.look {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 60px;
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-2);
+  font-family: inherit;
+  text-align: left;
+  color: var(--color-text-primary);
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    border-color var(--duration-fast) var(--ease-default),
+    background-color var(--duration-fast) var(--ease-default);
+}
+
+.look[aria-pressed='true'] {
+  border-color: var(--color-info);
+  background: rgba(56, 207, 255, 0.1);
+}
+
+.look__swatch {
+  height: 42px;
+  border-radius: var(--radius-sm);
+  background: var(--swatch);
+}
+
+/* A few streaks rather than a block. */
+.look__swatch--streak {
+  background: var(--swatch) 0 7px / 78% 3px no-repeat, var(--swatch) 100% 19px / 88% 4px no-repeat,
+    var(--swatch) 30% 32px / 62% 3px no-repeat;
+}
+
+.look__name {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.look__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #b3bfcd;
+}
+
+.daily-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.stat__value--icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stat__value--icon svg {
+  color: var(--color-warning);
+}
+
+.streak {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin: var(--space-3) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.streak__day {
+  display: grid;
+  place-items: center;
+  height: 34px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #9fadbd;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.streak__day--on {
+  color: #14100a;
+  background: var(--color-warning);
+  border-color: var(--color-warning);
+}
+
+.daily-reward {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--color-text-primary);
+}
+
+.daily-reward svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-success);
+}
+
+.menu-links {
+  width: 100%;
+}
+
+.menu-link__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #b3bfcd;
+}
+
+.menu-link__tag--new,
+.menu-link__tag--new svg {
+  color: var(--color-warning);
+}
+
+.results__next {
+  margin: var(--space-3) 0 0;
+  font-size: 14px;
+  color: #c6d2e0;
+}
+
+.results__rewards {
+  margin-top: var(--space-6);
+}
+
+.best-bar {
+  display: grid;
+  gap: 6px;
+  margin-bottom: var(--space-4);
+  font-size: 14px;
+  text-align: center;
+  color: #c6d2e0;
+}
+
+/* Side by side as soon as there is room, so nothing needs scrolling. */
+@media (min-width: 600px) {
+  .results {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+
+  .results__rewards {
+    margin-top: 0;
+  }
+
+  .modal--results {
+    max-width: 780px;
+  }
+}
+
+.hud__energy {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 6px;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-success);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+}
+
+.hud__energy-value {
+  transform-origin: left center;
+  animation: combo-bump var(--duration-standard) var(--ease-default);
+}
+
+.notification--mission {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .look:hover:not([aria-pressed='true']) {
+    border-color: var(--color-border-strong);
+    background: rgba(255, 255, 255, 0.05);
+  }
+}
+
+@media (max-height: 700px) {
+  .pause-missions {
+    display: none;
+  }
+}
+
+.pause-missions {
+  margin-bottom: var(--space-5);
+}
+
+@media (max-height: 520px) {
+  /* Two by two, so the start screen is no taller than before. */
+  .menu-links {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: var(--space-3);
+  }
+
+  .menu-links .menu-link {
+    padding: 0 var(--space-2);
+    font-size: 15px;
+  }
+
+  .balance {
+    margin-bottom: var(--space-2);
+  }
+
+  .balance strong {
+    font-size: 18px;
+  }
+
+  .mission {
+    gap: 3px var(--space-3);
+    padding: 6px var(--space-3);
+  }
+
+  .mission__label {
+    font-size: 13px;
+  }
+
+  .mission__reward {
+    font-size: 13px;
+  }
+
+  .mission__count {
+    font-size: 12px;
+  }
+
+  .missions,
+  .looks {
+    gap: 6px;
+  }
+
+  .look {
+    min-height: 48px;
+    padding: 4px var(--space-3) 4px 4px;
+  }
+
+  .look__swatch {
+    height: 38px;
+  }
+
+  .streak {
+    margin: var(--space-2) 0;
+  }
+
+  .streak__day {
+    height: 28px;
+  }
+
+  .results {
+    gap: var(--space-5);
+  }
+
+  .results-hero {
+    gap: var(--space-3);
+    padding-bottom: var(--space-2);
+  }
+
+  .results-hero__value {
+    font-size: 34px;
+  }
+
+  /* Label and value side by side, which leaves room for the revive note. */
+  .results-grid {
+    gap: 6px;
+  }
+
+  .results-grid .stat {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 6px 10px;
+  }
+
+  .results-grid .stat__label {
+    font-size: 13px;
+  }
+
+  .results-grid .stat__value {
+    font-size: 16px;
+  }
+
+  .results__next {
+    margin-top: 6px;
+    font-size: 13px;
+  }
+
+  .best-bar {
+    gap: 4px;
+    margin-bottom: var(--space-2);
+    font-size: 13px;
+  }
+
+  .hud__energy {
+    margin-top: 4px;
+    font-size: 15px;
+  }
+}
+
 /* ================================================================== *
  * Responsive
  * ================================================================== */
@@ -2117,9 +2559,6 @@ code {
 
 /* Very narrow phones. */
 @media (max-width: 379px) {
-  .results-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
   .button--secondary {
     padding: 0 var(--space-3);
     letter-spacing: 0.04em;
@@ -2244,12 +2683,8 @@ code {
   }
 
   .revive-note {
-    margin-bottom: var(--space-2);
+    margin-top: 6px;
     font-size: 13px;
-  }
-
-  .results-grid {
-    grid-template-columns: repeat(3, 1fr);
   }
 
   .stat {
@@ -2366,6 +2801,18 @@ code {
   color: var(--color-text-secondary);
   font-size: 14px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+/* Never over a panel's buttons: the pause panel gives up its missions, and
+   where there is still no room the notice waits for the main menu. */
+body:has(.pwa-banner) .pause-missions {
+  display: none;
+}
+
+@media (max-height: 890px) {
+  body:has(.modal) .pwa-banner {
+    display: none;
+  }
 }
 
 .pwa-banner__text {

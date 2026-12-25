@@ -18,14 +18,27 @@ export type GameAction =
   | 'MAIN_MENU'
   | 'OPEN_SETTINGS'
   | 'OPEN_CREDITS'
+  | 'OPEN_DAILY'
+  | 'OPEN_REWARDS'
   | 'BACK';
 
 /** Screens that remember where they were opened from. */
-const OVERLAY_STATES: ReadonlySet<GameState> = new Set<GameState>(['SETTINGS', 'CREDITS']);
+const OVERLAY_STATES: ReadonlySet<GameState> = new Set<GameState>([
+  'SETTINGS',
+  'CREDITS',
+  'DAILY',
+  'REWARDS',
+]);
 
 const TRANSITIONS: Readonly<Record<GameState, Partial<Record<GameAction, GameState>>>> =
   Object.freeze({
-    MENU: { PLAY: 'PLAYING', OPEN_SETTINGS: 'SETTINGS', OPEN_CREDITS: 'CREDITS' },
+    MENU: {
+      PLAY: 'PLAYING',
+      OPEN_SETTINGS: 'SETTINGS',
+      OPEN_CREDITS: 'CREDITS',
+      OPEN_DAILY: 'DAILY',
+      OPEN_REWARDS: 'REWARDS',
+    },
     PLAYING: { PAUSE: 'PAUSED', DIE: 'GAME_OVER' },
     PAUSED: {
       RESUME: 'PLAYING',
@@ -36,6 +49,8 @@ const TRANSITIONS: Readonly<Record<GameState, Partial<Record<GameAction, GameSta
     GAME_OVER: { RESTART: 'PLAYING', REVIVE: 'PLAYING', PLAY: 'PLAYING', MAIN_MENU: 'MENU' },
     SETTINGS: { BACK: 'MENU', MAIN_MENU: 'MENU' },
     CREDITS: { BACK: 'MENU', MAIN_MENU: 'MENU' },
+    DAILY: { PLAY: 'PLAYING', BACK: 'MENU', MAIN_MENU: 'MENU' },
+    REWARDS: { BACK: 'MENU', MAIN_MENU: 'MENU' },
   });
 
 export class IllegalTransitionError extends Error {

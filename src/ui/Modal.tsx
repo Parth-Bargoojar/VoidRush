@@ -17,6 +17,8 @@ interface ModalProps {
   /** Backdrop style: `menu` over the idle tunnel, `overlay` over a paused run. */
   backdrop: 'menu' | 'overlay' | 'results';
   size?: 'sm' | 'md' | 'lg';
+  /** Shown at the right of the header, so it stays in view while the body scrolls. */
+  aside?: ReactNode;
   onClose?: () => void;
   closeLabel?: string;
   footer?: ReactNode;
@@ -32,6 +34,7 @@ export function Modal({
   eyebrow,
   backdrop,
   size = 'md',
+  aside,
   onClose,
   closeLabel = 'Close',
   footer,
@@ -72,6 +75,7 @@ export function Modal({
             {eyebrow && <span className="modal__eyebrow">{eyebrow}</span>}
             <h2 className="modal__title">{title}</h2>
           </div>
+          {aside}
           {onClose && (
             <button
               type="button"

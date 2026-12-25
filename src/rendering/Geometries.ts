@@ -340,6 +340,29 @@ function buildHullSegment(): BufferGeometry {
   return mesh.build();
 }
 
+/** A tall eight-sided gem, flat shaded, for the energy cells. */
+function buildGem(): BufferGeometry {
+  const mesh = new MeshBuilder();
+  const waist = 0.62;
+  for (const tip of [1, -1]) {
+    for (let i = 0; i < 4; i += 1) {
+      const a = (i * TAU) / 4;
+      const b = ((i + 1) * TAU) / 4;
+      const mid = (a + b) / 2;
+      // The face leans by how much narrower the waist's flat is than the height.
+      const flat = waist * Math.cos(TAU / 8);
+      const size = Math.hypot(1, flat);
+      const normal = [Math.cos(mid) / size, (tip * flat) / size, Math.sin(mid) / size];
+      const corner = (angle: number): number =>
+        mesh.vertex({ position: [Math.cos(angle) * waist, 0, Math.sin(angle) * waist], normal });
+      const top = mesh.vertex({ position: [0, tip, 0], normal });
+      if (tip > 0) mesh.triangle(top, corner(b), corner(a));
+      else mesh.triangle(top, corner(a), corner(b));
+    }
+  }
+  return mesh.build();
+}
+
 /** A plain quad, for the dust streaks. `position` is (across, unused, along). */
 function buildStreak(): BufferGeometry {
   const mesh = new MeshBuilder();
@@ -356,6 +379,7 @@ export const BEVEL_BOX = buildBevelBox();
 export const BEVEL_RING = buildBevelRing();
 export const HULL_SEGMENT = buildHullSegment();
 export const STREAK = buildStreak();
+export const GEM = buildGem();
 
 /**
  * An instanced copy of a template. Vertex data is shared with the template;
@@ -382,5 +406,5 @@ export function instanced(
 }
 
 export function disposeGeometries(): void {
-  for (const geometry of [BEVEL_BOX, BEVEL_RING, HULL_SEGMENT, STREAK]) geometry.dispose();
+  for (const geometry of [BEVEL_BOX, BEVEL_RING, HULL_SEGMENT, STREAK, GEM]) geometry.dispose();
 }

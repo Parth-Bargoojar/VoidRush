@@ -13,6 +13,7 @@ import type { DifficultyManager } from '../game/DifficultyManager';
 import type { ObstacleFactory } from '../obstacles/ObstacleFactory';
 import type { BaseObstacle } from '../obstacles/Obstacle';
 import type { ObstacleType, Player, RngLike } from '../types';
+import { EnergyField } from './EnergyField';
 import { ObstacleGenerator } from './ObstacleGenerator';
 import { Tunnel } from './Tunnel';
 
@@ -35,6 +36,7 @@ export class WorldManager {
   readonly tunnel: Tunnel;
   readonly active: BaseObstacle[] = [];
   readonly generator: ObstacleGenerator;
+  readonly energy = new EnergyField();
 
   private readonly factory: ObstacleFactory;
   private readonly events: WorldEvent[] = [];
@@ -62,14 +64,16 @@ export class WorldManager {
     this.eventCount = 0;
     this.tunnel.reset(seed, menu);
     this.generator.reset(rng, lateralSpeed);
+    this.energy.reset(seed);
   }
 
-  /** Removes every obstacle and plans new ones from the player's position. */
-  clearAhead(player: Player, time: number, clearSeconds: number): void {
+  /** Removes every obstacle and cell, and plans new ones from the player's position. */
+  clearAhead(player: Player, time: number, distance: number, clearSeconds: number): void {
     for (const obstacle of this.active) this.factory.release(obstacle);
     this.active.length = 0;
     this.eventCount = 0;
     this.generator.replan(player.x, player.y, time, clearSeconds);
+    this.energy.clear(distance);
   }
 
   /** Events produced by the most recent step. Valid until the next step. */
@@ -119,6 +123,7 @@ export class WorldManager {
     this.eventCount = 0;
     this.tunnel.update(distanceCur);
     this.spawnDue(distanceCur);
+    this.energy.step(distancePrev, distanceCur, player);
 
     for (let i = this.active.length - 1; i >= 0; i -= 1) {
       const obstacle = this.active[i]!;
@@ -180,6 +185,13 @@ export class WorldManager {
       const obstacle = this.generator.generate();
       obstacle.z = distance - obstacle.zeroDistance;
       this.active.push(obstacle);
+      const flight = this.generator.lastRequest!;
+      this.energy.plan(obstacle, {
+        fromX: flight.prevX,
+        fromY: flight.prevY,
+        fromTime: flight.prevTCross,
+        lateralSpeed: flight.lateralSpeed,
+      });
       guard += 1;
     }
   }

@@ -11,6 +11,7 @@
  */
 
 import type { SoundId } from '../config/AudioConfig';
+import { ENERGY } from '../config/EnergyConfig';
 import { CAMERA, IMPACT, REVIVE, SPEED, TIMING } from '../config/GameConfig';
 import { BONUS } from '../config/ScoreConfig';
 import { VISUAL } from '../config/VisualConfig';
@@ -49,7 +50,14 @@ export interface GameHooks {
   onBonus?: (label: string, points: number) => void;
   /** A survival milestone was reached; points now carry `multiplier`. */
   onSurvivalMilestone?: (multiplier: number, label: string) => void;
+  /** Energy cells worth `value` were collected; `chain` counts quick successions. */
+  onEnergy?: (value: number, chain: number) => void;
   onRunEnded?: () => void;
+}
+
+export interface RunOptions {
+  /** Revives on offer this run. The daily challenge has none. */
+  revives?: number;
 }
 
 export interface GameOptions {
@@ -84,6 +92,8 @@ export class Game {
   private menuDistance = 0;
   private impactElapsed = 0;
   private revivesLeft = 0;
+  private lastEnergyAt = 0;
+  private energyChain = 0;
   private sensitivity: number;
   private hooks: GameHooks;
   private seed: number;
@@ -148,7 +158,7 @@ export class Game {
     return Math.min(1, this.impactElapsed / IMPACT.TOTAL_SECONDS);
   }
 
-  startRun(seed?: number): void {
+  startRun(seed?: number, options: RunOptions = {}): void {
     this.seed = seed ?? this.seed;
     this.rng = new Rng(this.seed);
     this.time = 0;
@@ -156,7 +166,9 @@ export class Game {
     this.impactElapsed = 0;
     this.topSpeed = SPEED.START;
     this.frameSkips = 0;
-    this.revivesLeft = REVIVE.PER_RUN;
+    this.revivesLeft = options.revives ?? REVIVE.PER_RUN;
+    this.lastEnergyAt = 0;
+    this.energyChain = 0;
     resetPlayer(this.player);
     resetScoreState(this.score);
     this.world.reset(this.seed, this.rng, effectiveLateralSpeed(this.sensitivity));
@@ -187,7 +199,7 @@ export class Game {
     player.prevX = player.x;
     player.prevY = player.y;
     breakCombo(this.score);
-    this.world.clearAhead(player, this.time, REVIVE.CLEAR_SECONDS);
+    this.world.clearAhead(player, this.time, this.distance, REVIVE.CLEAR_SECONDS);
     this.phase = 'FLYING';
     return true;
   }
@@ -251,8 +263,19 @@ export class Game {
     stepPlayer(this.player, input, dt, this.sensitivity);
     this.world.step(distancePrev, this.distance, tPrev, this.time, this.player);
     registerSurvival(this.score, dt);
+    if (this.world.energy.collected > 0) this.collectEnergy(this.world.energy.collected);
 
     this.consumeEvents();
+  }
+
+  private collectEnergy(value: number): void {
+    this.score.energy += value;
+    this.energyChain =
+      this.time - this.lastEnergyAt <= ENERGY.CHAIN_SECONDS
+        ? Math.min(this.energyChain + 1, ENERGY.CHAIN_MAX)
+        : 0;
+    this.lastEnergyAt = this.time;
+    this.hooks.onEnergy?.(value, this.energyChain);
   }
 
   private consumeEvents(): void {
@@ -354,6 +377,7 @@ export class Game {
       streak: this.score.consecutiveClears,
       cleared: this.score.obstaclesCleared,
       near: this.score.nearMisses,
+      energy: this.score.energy,
       active: this.world.activeCount,
       generated: this.world.generator.stats.generated,
       phase: this.phase,

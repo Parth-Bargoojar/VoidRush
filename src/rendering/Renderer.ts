@@ -12,6 +12,7 @@
 
 import { PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { CAMERA, RENDER, WORLD } from '../config/GameConfig';
+import { streakById } from '../config/Looks';
 import { TUNNEL } from '../config/TunnelConfig';
 import { VISUAL } from '../config/VisualConfig';
 import type { Game } from '../game/Game';
@@ -30,7 +31,7 @@ import {
   wrapDistance,
 } from './Shading';
 import { SurfaceTextures } from './SurfaceTextures';
-import { DustView, ObstacleView, TunnelView } from './WorldView';
+import { DustView, EnergyView, ObstacleView, TunnelView } from './WorldView';
 
 const PIXEL_RATIO: Readonly<Record<QualityLevel, number>> = {
   low: RENDER.PIXEL_RATIO_LOW,
@@ -78,12 +79,15 @@ export class Renderer {
   private readonly tunnelView = new TunnelView();
   private readonly obstacleView = new ObstacleView();
   private readonly dustView = new DustView();
+  private readonly energyView = new EnergyView();
   private readonly post: PostProcessing;
   private readonly reducedMotion = prefersReducedMotion();
 
   private quality: QualityLevel = 'high';
   /** The player's Visual intensity setting, in [0, 1]. */
   private visualIntensityScale = 1;
+  private theme = '';
+  private paletteSeconds: number = VISUAL.PALETTE_LERP_SECONDS;
   private palette: ResolvedPalette;
   private paletteFrom: ResolvedPalette;
   private paletteTo: ResolvedPalette;
@@ -146,7 +150,12 @@ export class Renderer {
 
     this.gpuTimer = new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext);
     this.surfaces = new SurfaceTextures(this.renderer);
-    this.scene.add(this.tunnelView.group, this.obstacleView.group, this.dustView.mesh);
+    this.scene.add(
+      this.tunnelView.group,
+      this.obstacleView.group,
+      this.dustView.mesh,
+      this.energyView.mesh,
+    );
     this.applyPalette();
 
     this.post = new PostProcessing(this.renderer, this.scene, this.camera, this.reducedMotion);
@@ -192,6 +201,7 @@ export class Renderer {
     this.tunnelView.dispose();
     this.obstacleView.dispose();
     this.dustView.dispose();
+    this.energyView.dispose();
     this.surfaces.dispose();
     disposeMaterials();
     disposeGeometries();
@@ -210,6 +220,22 @@ export class Renderer {
     this.post.setBloom(settings.bloom, settings.bloomIntensity);
     this.post.setEffectsIntensity(settings.effectsIntensity);
     this.visualIntensityScale = clamp(settings.visualIntensity, 0, 1);
+  }
+
+  /** Puts on a tunnel theme and a streak style. The first call applies at once. */
+  setLook(theme: string, streak: string): void {
+    this.dustView.setStyle(streakById(streak));
+    if (theme === this.theme) return;
+    const first = this.theme === '';
+    this.theme = theme;
+    if (first) {
+      this.palette = paletteForTier('INTRO', theme);
+      this.paletteFrom = this.palette;
+      this.paletteTo = this.palette;
+      this.applyPalette();
+    } else {
+      this.paletteSeconds = VISUAL.THEME_LERP_SECONDS;
+    }
   }
 
   setQuality(quality: QualityLevel): void {
@@ -264,8 +290,10 @@ export class Renderer {
     SHARED_UNIFORMS.uTime.value = this.breathClock;
     if (menuMode) {
       this.obstacleView.clear();
+      this.energyView.clear();
     } else {
       this.obstacleView.sync(game.world.active, distance, game.time);
+      this.energyView.sync(game.world.energy.cells, distance);
     }
 
     // Settings and Credits opened from the start screen keep its framing; opened
@@ -294,16 +322,17 @@ export class Renderer {
 
   /** Cross-fades between phase palettes over the configured duration. */
   private updatePalette(game: Game, dt: number): void {
-    const target = paletteForTier(game.state.tier);
+    const target = paletteForTier(game.state.tier, this.theme);
     if (target.id !== this.paletteTo.id) {
       this.paletteFrom = this.palette;
       this.paletteTo = target;
       this.paletteBlend = 0;
     }
     if (this.paletteBlend < 1) {
-      this.paletteBlend = clamp(this.paletteBlend + dt / VISUAL.PALETTE_LERP_SECONDS, 0, 1);
+      this.paletteBlend = clamp(this.paletteBlend + dt / this.paletteSeconds, 0, 1);
       this.palette = blendPalettes(this.paletteFrom, this.paletteTo, this.paletteBlend);
       this.applyPalette();
+      if (this.paletteBlend >= 1) this.paletteSeconds = VISUAL.PALETTE_LERP_SECONDS;
     }
   }
 
@@ -373,7 +402,7 @@ export class Renderer {
   }
 
   get instancedDrawCalls(): number {
-    return this.tunnelView.drawCalls + this.obstacleView.drawCalls;
+    return this.tunnelView.drawCalls + this.obstacleView.drawCalls + this.energyView.drawCalls;
   }
 
   get materialCount(): number {

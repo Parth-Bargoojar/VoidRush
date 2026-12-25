@@ -33,6 +33,9 @@ export function createScoreState(): ScoreState {
     maxCombo: 0,
     obstaclesCleared: 0,
     nearMisses: 0,
+    closeCalls: 0,
+    threads: 0,
+    energy: 0,
     survivalMultiplier: 1,
   };
 }
@@ -67,6 +70,9 @@ export function resetScoreState(state: ScoreState): void {
   state.maxCombo = 0;
   state.obstaclesCleared = 0;
   state.nearMisses = 0;
+  state.closeCalls = 0;
+  state.threads = 0;
+  state.energy = 0;
   state.survivalMultiplier = 1;
 }
 
@@ -108,6 +114,7 @@ export function registerNearMiss(state: ScoreState, tier: NearMissTier): number 
   const points = Math.round(NEAR_MISS_REWARD[tier] * state.combo * state.survivalMultiplier);
   state.score += points;
   state.nearMisses += 1;
+  if (tier === 'EXTREME') state.closeCalls += 1;
   return points;
 }
 
@@ -118,6 +125,7 @@ export function registerNearMiss(state: ScoreState, tier: NearMissTier): number 
 export function registerBonus(state: ScoreState, reward: number): number {
   const points = Math.round(reward * state.combo * state.survivalMultiplier);
   state.score += points;
+  state.threads += 1;
   return points;
 }
 

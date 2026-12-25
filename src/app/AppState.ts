@@ -13,8 +13,10 @@
 
 import { AudioEngine } from '../audio/AudioEngine';
 import type { SoundId } from '../config/AudioConfig';
-import { CAMERA, MOVEMENT } from '../config/GameConfig';
+import { ENERGY } from '../config/EnergyConfig';
+import { CAMERA, MOVEMENT, REVIVE } from '../config/GameConfig';
 import { GAMEPAD } from '../config/GamepadConfig';
+import type { LookKind } from '../config/Looks';
 import { NEAR_MISS_REWARD } from '../config/ScoreConfig';
 import { Game } from '../game/Game';
 import { GameLoop } from '../game/GameLoop';
@@ -28,7 +30,19 @@ import type { CalibrationResult } from '../input/tilt';
 import { buildRunStats, mergeStats } from '../game/RunStats';
 import { Renderer, RendererError } from '../rendering/Renderer';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from '../persistence/SettingsStorage';
+import { loadProgress, saveProgress } from '../persistence/ProgressStorage';
 import { loadStats, saveStats } from '../persistence/ScoreStorage';
+import { dailySeed, dayKey } from '../progress/Daily';
+import {
+  bankRun,
+  buyLook,
+  equipLook,
+  missionViews,
+  refreshMissions,
+  type MissionView,
+  type Progress,
+  type RunReport,
+} from '../progress/Progress';
 import { seedFromString } from '../utils/Random';
 import { now } from '../utils/Timing';
 import type {
@@ -51,7 +65,9 @@ export interface AppListener {
   onStateChange: (state: GameState) => void;
   onSettingsChange: (settings: Settings) => void;
   onStatsChange: (stats: PersistedStats) => void;
-  onRunEnd: (stats: RunStats) => void;
+  onRunEnd: (stats: RunStats, report: RunReport) => void;
+  /** Energy, unlocks, missions or the daily record changed. */
+  onProgressChange: (progress: Progress) => void;
   onFatal: (message: string) => void;
   /** Control mode, tilt status or calibration changed. Low frequency. */
   onControlChange: (info: ControlInfo) => void;
@@ -113,6 +129,15 @@ export class VoidrushApp {
   /** Lifetime stats before this run, so a revived run is never counted twice. */
   private statsBeforeRun: PersistedStats;
   private lastRun: RunStats | null = null;
+  private progress: Progress;
+  /** Progress before this run, for the same reason. */
+  private progressBeforeRun: Progress;
+  /** The day whose challenge is being flown; null in a normal run. */
+  private dailyDay: string | null = null;
+  /** The current flight has not been banked yet. */
+  private unbanked = false;
+  /** Missions already announced as complete during this run. */
+  private readonly announced = new Set<string>();
   private resizeObserver: ResizeObserver | null = null;
   private windowResizeHandler: (() => void) | null = null;
   private orientationHandler: (() => void) | null = null;
@@ -132,6 +157,8 @@ export class VoidrushApp {
     this.settings = loadSettings();
     this.stats = loadStats();
     this.statsBeforeRun = this.stats;
+    this.progress = loadProgress();
+    this.progressBeforeRun = this.progress;
     this.seedOverride = seedFromLocation();
     // Illegal transitions throw in development and are ignored in production.
     this.machine = new GameStateMachine('MENU', import.meta.env.DEV);
@@ -152,6 +179,7 @@ export class VoidrushApp {
         this.bridge.emit('COMBO', `COMBO ×${multiplier}`, multiplier, this.game.time),
       onSurvivalMilestone: (multiplier, label) =>
         this.bridge.emit('MILESTONE', label, multiplier, this.game.time),
+      onEnergy: (value, chain) => this.onEnergy(value, chain),
       onRunEnded: () => this.finishRun(),
     });
 
@@ -204,6 +232,7 @@ export class VoidrushApp {
     };
 
     this.renderer.applySettings(this.settings);
+    this.renderer.setLook(this.progress.theme, this.progress.streak);
     this.applyViewportSize();
 
     this.windowResizeHandler = (): void => this.applyViewportSize();
@@ -268,6 +297,7 @@ export class VoidrushApp {
     this.attachDiagnosticsHook();
     listener.onSettingsChange(this.settings);
     listener.onStatsChange(this.stats);
+    listener.onProgressChange(this.progress);
     listener.onControlChange(this.control);
     this.loop.start();
     return true;
@@ -415,9 +445,27 @@ export class VoidrushApp {
         tier: this.game.state.tier,
         visualIntensity: this.game.state.visualIntensity,
         survivalMultiplier: this.game.score.survivalMultiplier,
+        energy: this.game.score.energy,
       },
       this.game.time,
     );
+    if (this.machine.state === 'PLAYING') this.announceMissions();
+  }
+
+  /** Tells the player the moment a mission is done, rather than at the end. */
+  private announceMissions(): void {
+    for (const mission of this.missionsNow()) {
+      if (!mission.done || this.announced.has(mission.kind)) continue;
+      this.announced.add(mission.kind);
+      this.bridge.emit('MISSION', 'MISSION COMPLETE', mission.reward, this.game.time);
+      this.audio.play('REWARD');
+    }
+  }
+
+  private onEnergy(value: number, chain: number): void {
+    // Cells taken in quick succession climb a scale.
+    if (value >= ENERGY.RISK_VALUE) this.audio.play('ENERGY_BIG');
+    else this.audio.play('ENERGY', 2 ** ((chain * 2) / 12));
   }
 
   /** Short vibrations for the events a player feels rather than watches. */
@@ -463,6 +511,20 @@ export class VoidrushApp {
     return this.stats;
   }
 
+  get currentProgress(): Progress {
+    return this.progress;
+  }
+
+  /** Today, for the daily challenge. */
+  get today(): string {
+    return dayKey(new Date());
+  }
+
+  /** The missions with the run in flight counted in. */
+  missionsNow(): MissionView[] {
+    return missionViews(this.progressBeforeRun, this.unbanked ? this.runStats() : null);
+  }
+
   get results(): RunStats | null {
     return this.lastRun;
   }
@@ -501,17 +563,31 @@ export class VoidrushApp {
     if (blocked) this.pause();
   }
 
-  startRun(): void {
+  /**
+   * Starts a normal run, or today's challenge. The challenge is the same for
+   * everyone: one course, standard movement speed and no revive.
+   */
+  startRun(daily = false): void {
     if (this.playBlocked) return;
-    this.runSeed = this.seedOverride ?? ((Date.now() ^ (this.stats.totalRuns * 2654435761)) >>> 0);
+    this.bankAbandonedRun();
+    this.dailyDay = daily ? this.today : null;
+    this.runSeed =
+      this.dailyDay !== null
+        ? dailySeed(this.dailyDay)
+        : (this.seedOverride ?? ((Date.now() ^ (this.stats.totalRuns * 2654435761)) >>> 0));
     this.statsBeforeRun = this.stats;
+    this.setProgress(refreshMissions(this.progress));
+    this.progressBeforeRun = this.progress;
+    this.announced.clear();
+    this.unbanked = true;
     this.bridge.reset();
     this.renderer?.clearObstacles();
-    this.game.setSensitivity(this.settings.movementSensitivity);
-    this.game.startRun(this.runSeed);
+    this.game.setSensitivity(this.runSensitivity);
+    this.game.startRun(this.runSeed, { revives: daily ? 0 : REVIVE.PER_RUN });
     this.recentreTilt();
     this.input?.clear();
-    this.transition(this.machine.state === 'MENU' ? 'PLAY' : 'RESTART');
+    const { state } = this.machine;
+    this.transition(state === 'MENU' || state === 'DAILY' ? 'PLAY' : 'RESTART');
 
     // Audio is unlocked after the current task, so the first frame of flight
     // can paint before the audio graph is built. Constructing an AudioContext
@@ -520,6 +596,21 @@ export class VoidrushApp {
     // Browsers gate audio on sticky user activation, which a gesture has
     // already granted by this point, so deferring is safe.
     this.deferAudioStart();
+  }
+
+  /** Starts another run of the same kind as the last. */
+  restartRun(): void {
+    this.startRun(this.dailyDay !== null);
+  }
+
+  get isDailyRun(): boolean {
+    return this.dailyDay !== null;
+  }
+
+  private get runSensitivity(): number {
+    return this.dailyDay !== null
+      ? MOVEMENT.SENSITIVITY_DEFAULT
+      : this.settings.movementSensitivity;
   }
 
   /** The results screen may offer to carry the last run on. */
@@ -540,6 +631,7 @@ export class VoidrushApp {
     this.audio.setDucked(false);
     this.audio.setCalm(false);
     this.audio.play('GAME_START');
+    this.unbanked = true;
     this.transition('REVIVE');
   }
 
@@ -561,10 +653,10 @@ export class VoidrushApp {
     );
   };
 
-  /** Escape pauses a run, resumes it, or closes Settings and Credits. */
+  /** Escape pauses a run, resumes it, or closes a screen opened from the menu. */
   handleEscape(): void {
     const state = this.machine.state;
-    if (state === 'SETTINGS' || state === 'CREDITS') {
+    if (state === 'SETTINGS' || state === 'CREDITS' || state === 'DAILY' || state === 'REWARDS') {
       this.playSound('UI_CLICK');
       this.back();
     } else {
@@ -609,6 +701,10 @@ export class VoidrushApp {
 
   returnToMenu(): void {
     this.gesture();
+    this.bankAbandonedRun();
+    this.dailyDay = null;
+    this.setProgress(refreshMissions(this.progress));
+    this.progressBeforeRun = this.progress;
     this.game.returnToMenu();
     this.renderer?.clearObstacles();
     this.bridge.reset();
@@ -628,9 +724,69 @@ export class VoidrushApp {
     this.transition('OPEN_CREDITS');
   }
 
+  openDaily(): void {
+    this.gesture();
+    this.transition('OPEN_DAILY');
+  }
+
+  openRewards(): void {
+    this.gesture();
+    this.transition('OPEN_REWARDS');
+  }
+
   back(): void {
     this.gesture();
+    // Anything only being tried on comes off again.
+    this.renderer?.setLook(this.progress.theme, this.progress.streak);
     this.transition('BACK');
+  }
+
+  /* -------------------------------------------------------------- *
+   * Rewards
+   * -------------------------------------------------------------- */
+
+  private setProgress(next: Progress): void {
+    if (next === this.progress) return;
+    this.progress = next;
+    saveProgress(next);
+    this.listener?.onProgressChange(next);
+  }
+
+  /** Shows a look on the tunnel behind the menu without owning it. */
+  previewLook(kind: LookKind, id: string): void {
+    this.renderer?.setLook(
+      kind === 'theme' ? id : this.progress.theme,
+      kind === 'streak' ? id : this.progress.streak,
+    );
+  }
+
+  /** Puts on a look the player owns, or buys it if there is enough energy. */
+  chooseLook(kind: LookKind, id: string): void {
+    const bought = buyLook(this.progress, kind, id);
+    this.audio.play(bought ? 'REWARD' : 'UI_CLICK');
+    this.setProgress(bought ?? equipLook(this.progress, kind, id));
+    this.progressBeforeRun = this.progress;
+    this.renderer?.setLook(this.progress.theme, this.progress.streak);
+  }
+
+  private runStats(): RunStats {
+    return buildRunStats(
+      this.game.score,
+      this.game.time,
+      this.game.topSpeed,
+      this.statsBeforeRun.bestScore,
+    );
+  }
+
+  /**
+   * A run left from the pause menu keeps the energy and mission progress it
+   * earned. It is not a finished run, so statistics and the daily challenge
+   * do not count it.
+   */
+  private bankAbandonedRun(): void {
+    if (!this.unbanked) return;
+    this.unbanked = false;
+    this.setProgress(bankRun(this.progressBeforeRun, this.runStats()).progress);
   }
 
   /** Applies a settings change live and persists it immediately. */
@@ -640,7 +796,7 @@ export class VoidrushApp {
     this.settings = loadSettings();
 
     this.renderer?.applySettings(this.settings);
-    this.game.setSensitivity(this.settings.movementSensitivity);
+    this.game.setSensitivity(this.runSensitivity);
     this.applyTiltTuning();
     this.audio.setVolumes({
       master: this.settings.masterVolume,
@@ -782,20 +938,18 @@ export class VoidrushApp {
 
   /** Called by the engine once the impact sequence has finished. */
   private finishRun(): void {
-    this.lastRun = buildRunStats(
-      this.game.score,
-      this.game.time,
-      this.game.topSpeed,
-      this.statsBeforeRun.bestScore,
-    );
+    this.lastRun = this.runStats();
     this.stats = mergeStats(this.statsBeforeRun, this.lastRun);
     saveStats(this.stats);
     this.stats = loadStats();
+    const { progress, report } = bankRun(this.progressBeforeRun, this.lastRun, this.dailyDay);
+    this.unbanked = false;
+    this.setProgress(progress);
 
     this.audio.play('GAME_OVER');
     this.audio.setCalm(true);
     this.listener?.onStatsChange(this.stats);
-    this.listener?.onRunEnd(this.lastRun);
+    this.listener?.onRunEnd(this.lastRun, report);
     if (this.machine.state === 'PLAYING') this.transition('DIE');
   }
 
@@ -828,6 +982,12 @@ export class VoidrushApp {
       renderDistance: Math.round(this.game.renderDistance * 100) / 100,
       canRevive: this.canRevive ? 1 : 0,
       time: Math.round(this.game.time * 100) / 100,
+      runEnergy: this.game.score.energy,
+      energyCells: this.game.world.energy.cells.length,
+      energy: this.progress.energy,
+      daily: this.dailyDay ?? '',
+      theme: this.progress.theme,
+      streak: this.progress.streak,
       impact: Math.round(this.game.impactProgress * 1000) / 1000,
       tunnelMenu: this.game.world.tunnel.profile.isMenu ? 1 : 0,
       fov: Math.round(this.renderer?.cameraController.currentFov ?? CAMERA.FOV_BASE),

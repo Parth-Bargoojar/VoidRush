@@ -13,14 +13,17 @@
  */
 
 import { Group, Mesh, type InstancedBufferAttribute, type InstancedBufferGeometry, type Object3D } from 'three';
+import { ENERGY } from '../config/EnergyConfig';
 import { RENDER, WORLD } from '../config/GameConfig';
+import type { StreakSpec } from '../config/Looks';
 import { WALL_PATTERNS } from '../config/TunnelConfig';
 import type { BaseObstacle, RenderBody } from '../obstacles/Obstacle';
 import type { ObstacleTransform } from '../types';
 import { mulberry32 } from '../utils/Random';
 import { FITTINGS_PER_SEGMENT, wallRadius } from '../world/TunnelGenerator';
+import type { EnergyCell } from '../world/EnergyField';
 import type { TunnelSegment } from '../world/TunnelSegment';
-import { BEVEL_BOX, BEVEL_RING, HULL_SEGMENT, STREAK, instanced } from './Geometries';
+import { BEVEL_BOX, BEVEL_RING, GEM, HULL_SEGMENT, STREAK, instanced } from './Geometries';
 import { MATERIALS, ROLE_INDEX, STREAK_UNIFORMS } from './Materials';
 import { wrapDistance } from './Shading';
 
@@ -139,10 +142,69 @@ export class DustView {
     this.mesh.renderOrder = ORDER.STREAK;
   }
 
+  /** Multiplies the length that speed gives. */
+  private lengthScale = 1;
+
+  setStyle(style: StreakSpec): void {
+    this.lengthScale = style.length;
+    STREAK_UNIFORMS.uStreakWidth.value = style.width;
+    STREAK_UNIFORMS.uStreakGlow.value = style.glow;
+    STREAK_UNIFORMS.uStreakTint.value = style.colours ? 1 : 0;
+    STREAK_UNIFORMS.uStreakRainbow.value = style.rainbow ? 1 : 0;
+    if (style.colours) {
+      STREAK_UNIFORMS.uStreakA.value.setHex(style.colours[0]);
+      STREAK_UNIFORMS.uStreakB.value.setHex(style.colours[1]);
+    }
+  }
+
   sync(distance: number, speed: number): void {
     STREAK_UNIFORMS.uStreakDistance.value = distance % 160;
     // About as far as the dust moves while a frame of film is exposed.
-    STREAK_UNIFORMS.uStreakLength.value = 0.3 + speed * 0.03;
+    STREAK_UNIFORMS.uStreakLength.value = (0.3 + speed * 0.03) * this.lengthScale;
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Energy
+ * ------------------------------------------------------------------ */
+
+/** Every live energy cell in one draw call. */
+export class EnergyView {
+  readonly mesh = new Mesh(instanced(GEM, ENERGY.MAX_CELLS, { iPlace: 4 }), MATERIALS.energy);
+
+  constructor() {
+    this.mesh.frustumCulled = false;
+    this.mesh.matrixAutoUpdate = false;
+    this.mesh.renderOrder = ORDER.OBSTACLE;
+  }
+
+  sync(cells: readonly EnergyCell[], distance: number): void {
+    const place = attribute(this.mesh.geometry, 'iPlace');
+    const count = Math.min(cells.length, ENERGY.MAX_CELLS);
+    for (let i = 0; i < count; i += 1) {
+      const cell = cells[i]!;
+      const size = cell.risky ? -ENERGY.RISK_SIZE : ENERGY.SIZE;
+      place.setXYZW(i, cell.x, cell.y, distance - cell.zeroDistance, size);
+    }
+    this.mesh.geometry.instanceCount = count;
+    this.mesh.visible = count > 0;
+    if (count === 0) return;
+    place.clearUpdateRanges();
+    place.addUpdateRange(0, count * 4);
+    place.needsUpdate = true;
+  }
+
+  clear(): void {
+    this.mesh.geometry.instanceCount = 0;
+    this.mesh.visible = false;
+  }
+
+  get drawCalls(): number {
+    return this.mesh.visible ? 1 : 0;
   }
 
   dispose(): void {

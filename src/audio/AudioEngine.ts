@@ -334,7 +334,8 @@ export class AudioEngine {
     this.applyVolumes();
   }
 
-  play(id: SoundId): void {
+  /** `pitch` scales the sound's frequencies. */
+  play(id: SoundId, pitch = 1): void {
     const context = this.context;
     if (!context || !this.sfxGain) return;
     // Drop the oldest voice rather than letting the graph grow without limit.
@@ -343,7 +344,7 @@ export class AudioEngine {
       if (oldest) oldest.dispose();
     }
     try {
-      const voice = new Voice(context, specFor(id), this.sfxGain, 1);
+      const voice = new Voice(context, specFor(id, pitch), this.sfxGain, 1);
       voice.onRetire = (): void => {
         this.live.delete(voice);
       };

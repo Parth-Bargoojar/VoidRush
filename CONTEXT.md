@@ -940,25 +940,25 @@ The picture shown when a link to the game is shared (X, Discord, WhatsApp, Linke
 
 ### Metadata Configuration (`index.html`)
 
-- **Canonical URL:** `https://getvoidrush.vercel.app/`
+- **Canonical URL:** `https://turbinerush.vercel.app/`
 - **Open Graph Metadata:**
   - `og:type`: `website`
   - `og:site_name`: `TURBINE RUSH`
-  - `og:url`: `https://getvoidrush.vercel.app/`
+  - `og:url`: `https://turbinerush.vercel.app/`
   - `og:title`: `TURBINE RUSH — Endless Flight`
   - `og:description`: `TURBINE RUSH - a first-person endless flight through a neon-lit steel tunnel. Dodge, thread the gap, go faster.`
-  - `og:image`: `https://getvoidrush.vercel.app/og-image.jpg?v=2`
-  - `og:image:secure_url`: `https://getvoidrush.vercel.app/og-image.jpg?v=2`
+  - `og:image`: `https://turbinerush.vercel.app/og-image.jpg?v=2`
+  - `og:image:secure_url`: `https://turbinerush.vercel.app/og-image.jpg?v=2`
   - `og:image:type`: `image/jpeg`
   - `og:image:width`: `1200`
   - `og:image:height`: `630`
   - `og:image:alt`: `The TURBINE RUSH logo beside a spinning yellow and black fan blocking a dark blue tunnel`
 - **X / Twitter Card Metadata:**
   - `twitter:card`: `summary_large_image`
-  - `twitter:url`: `https://getvoidrush.vercel.app/`
+  - `twitter:url`: `https://turbinerush.vercel.app/`
   - `twitter:title`: `TURBINE RUSH — Endless Flight`
   - `twitter:description`: `TURBINE RUSH - a first-person endless flight through a neon-lit steel tunnel. Dodge, thread the gap, go faster.`
-  - `twitter:image`: `https://getvoidrush.vercel.app/og-image.jpg?v=2`
+  - `twitter:image`: `https://turbinerush.vercel.app/og-image.jpg?v=2`
   - `twitter:image:alt`: `The TURBINE RUSH logo beside a spinning yellow and black fan blocking a dark blue tunnel`
   - `twitter:image:type`: `image/jpeg`
   - `twitter:image:width`: `1200`
@@ -1071,3 +1071,41 @@ The game was called VOIDRUSH. CrazyGames already lists a different VOIDRUSH
 
 - P pauses and resumes, by letter or key position. Esc still works.
 - The smallest HUD label on phones is 11 px (was 10).
+
+## Energy, missions, unlocks and the daily challenge (2026-12-25)
+
+### Rules
+
+- **Energy** (`EnergyField`, `EnergyConfig`) is planned with each obstacle from
+  its own random stream, so the obstacle course for a seed is exactly what it
+  was before. Trails lead between openings (1 each); one bigger cell (5) can sit
+  off the easy line beside an obstacle, checked passable with
+  `distanceToSolid`. A revive clears the cells ahead.
+- **Missions** (`ProgressConfig`, `Progress`): three at a time, nine kinds, each
+  with rising targets. Some add up over runs, some must be done in one.
+- **Unlocks** (`Looks`): tunnel themes (four palettes each, held to the same
+  contrast tests as the originals) and streak styles. Cosmetic only.
+- **Daily challenge** (`Daily`): the seed comes from the player's local date.
+  Standard movement speed for everyone, no revive, `?seed=` ignored. The first
+  flight of a day pays 40 energy plus 10 per streak day, up to seven days.
+  There is no online leaderboard: the best is this device's own.
+
+### Decisions
+
+- Progress is stored under `voidrush-progress`, repaired on load like the other
+  keys. It is kept per browser and per web address, so it does not follow a
+  player to another device or from the old address.
+- A run is banked onto the progress from before it, so a revived run replaces
+  its first result instead of counting twice. Leaving from pause keeps energy
+  and missions but does not touch stats or the daily record.
+- Setting the clock back neither pays again nor breaks the streak. Setting it
+  forward can: without a server that cannot be prevented.
+- The update notice is hidden over panels on screens under 890 px tall, where it
+  covered their buttons. It still shows on the main menu.
+
+### Checks
+
+- `tests/energy.test.ts`, `tests/progress.test.ts`, theme contrast in
+  `tests/palette.test.ts`; `npm run e2e:progress` at three screen sizes.
+- `pwa-qa` rewrites `dist/sw.js` to imitate an update, so do not run it at the
+  same time as another check of `dist/`.
