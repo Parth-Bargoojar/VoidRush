@@ -1,5 +1,5 @@
 /**
- * VOIDRUSH — the WebGL renderer.
+ * TURBINE RUSH — the WebGL renderer.
  *
  * Owns the scene, the camera, the views and post-processing. It reads the
  * simulation and never writes to it, so nothing here can change how a run
@@ -340,7 +340,7 @@ export class Renderer {
     const next = DOWNGRADE_PATH[this.quality];
     if (next !== null) {
       console.warn(
-        `VOIDRUSH: ${pace.toFixed(1)} ms per frame exceeds the ${RENDER.FRAME_TIME_BUDGET_MS} ms budget; quality reduced from ${this.quality} to ${next}.`,
+        `TURBINE RUSH: ${pace.toFixed(1)} ms per frame exceeds the ${RENDER.FRAME_TIME_BUDGET_MS} ms budget; quality reduced from ${this.quality} to ${next}.`,
       );
       this.setQuality(next);
       return;
@@ -352,7 +352,7 @@ export class Renderer {
       // Even the lowest quality runs no faster, so the graphics are not what
       // holds the frame rate down: a capped display or a power-saving mode is.
       console.warn(
-        `VOIDRUSH: lowering quality did not change the frame rate; restored ${before.quality}.`,
+        `TURBINE RUSH: lowering quality did not change the frame rate; restored ${before.quality}.`,
       );
       this.setQuality(before.quality);
       return;
@@ -360,7 +360,7 @@ export class Renderer {
     // Nothing left to give up: cut effects instead, readability order first.
     this.post.setReadabilityBudget(0.4);
     console.warn(
-      `VOIDRUSH: ${pace.toFixed(1)} ms per frame exceeds the ${RENDER.FRAME_TIME_BUDGET_MS} ms budget at the lowest quality; reducing post-processing.`,
+      `TURBINE RUSH: ${pace.toFixed(1)} ms per frame exceeds the ${RENDER.FRAME_TIME_BUDGET_MS} ms budget at the lowest quality; reducing post-processing.`,
     );
   }
 

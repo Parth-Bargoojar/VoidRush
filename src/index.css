@@ -203,6 +203,8 @@ body[data-input='gamepad'] :focus:not(canvas) {
   font-size: clamp(40px, 12vw, 64px);
   font-weight: 900;
   letter-spacing: 0.08em;
+  line-height: 1.05;
+  text-align: center;
 }
 
 .boot__subtitle {

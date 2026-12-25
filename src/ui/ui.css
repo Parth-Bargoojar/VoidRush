@@ -102,6 +102,8 @@
 .wordmark {
   display: block;
   width: 100%;
+  /* Two lines tall, so short screens (phones on their side) cap its height. */
+  max-width: calc(24vh * 866 / 216);
   height: auto;
   overflow: visible;
   filter: drop-shadow(0 6px 24px rgba(0, 0, 0, 0.55));
@@ -113,6 +115,23 @@
   filter: drop-shadow(0 0 5px rgba(120, 214, 255, 0.95))
     drop-shadow(0 0 18px rgba(56, 170, 255, 0.7));
   animation: hoop-strike 1100ms linear;
+}
+
+/*
+ * The fan spins down to rest once. It does not keep turning: this filtered
+ * layer would then repaint every frame, on top of the live tunnel behind it.
+ */
+.wordmark__fan {
+  animation: fan-settle 1900ms cubic-bezier(0.12, 0.7, 0.2, 1);
+}
+
+@keyframes fan-settle {
+  from {
+    transform: rotate(-960deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
 }
 
 @keyframes hoop-strike {
@@ -2341,4 +2360,11 @@ code {
   height: 44px;
   min-width: 0;
   gap: var(--space-2);
+}
+
+/* Phones on their side: keep clear air above the logo. */
+@media (max-height: 420px) {
+  .wordmark {
+    max-width: calc(18vh * 866 / 216);
+  }
 }

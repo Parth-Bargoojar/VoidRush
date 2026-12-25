@@ -1,15 +1,15 @@
-# Project Context: VOIDRUSH
+# Project Context: TURBINE RUSH
 
 > **Metadata**
 > - **Source Files Read:** [VoidRush.PRD.md](file:///c:/Users/admin/Desktop/VOIDRUSH.Project/VoidRush.PRD.md), [VoidRush.TRD.md](file:///c:/Users/admin/Desktop/VOIDRUSH.Project/VoidRush.TRD.md), [Design.md](file:///c:/Users/admin/Desktop/VOIDRUSH.Project/Design.md)
 > - **Date Generated:** 2026-08-12
-> - **Project Identifier:** VOIDRUSH — Desktop browser-based first-person endless voxel 3D obstacle runner
+> - **Project Identifier:** TURBINE RUSH — Desktop browser-based first-person endless voxel 3D obstacle runner
 
 ---
 
 ## 1. Product Summary
 
-VOIDRUSH is a browser-based first-person endless 3D obstacle runner built in WebGL. Inspired by the visual language and high-speed gameplay of voxel tunnel runners, the player controls a levitating entity flying continuously forward through an infinite, procedurally generated 3D voxel tunnel.
+TURBINE RUSH is a browser-based first-person endless 3D obstacle runner built in WebGL. Inspired by the visual language and high-speed gameplay of voxel tunnel runners, the player controls a levitating entity flying continuously forward through an infinite, procedurally generated 3D voxel tunnel.
 
 - **Target Audience:** Desktop browser gamers who enjoy arcade runners, precision action, high-score challenges, and fast-reaction gameplay.
 - **Value Proposition:** Instant loading (<2s to gameplay), zero setup/installation, zero account requirement, hyper-responsive WASD controls, highly replayable score-chasing loop, and high-contrast voxel aesthetic.
@@ -780,7 +780,7 @@ Still to do on hardware:
 
 ## 24. Progressive Web App (2026-09-24)
 
-VOIDRUSH is now an installable PWA. The website is unchanged for visitors who
+TURBINE RUSH is now an installable PWA. The website is unchanged for visitors who
 do not install it. The PWA layer wraps the app and never touches the engine,
 the render loop or input.
 
@@ -795,7 +795,7 @@ the render loop or input.
 
 ### Manifest (generated to `dist/manifest.webmanifest`)
 
-- `name`/`short_name`: VOIDRUSH. `display`: standalone. `orientation`: landscape.
+- `name`/`short_name`: TURBINE RUSH. `display`: standalone. `orientation`: landscape.
 - `start_url`, `scope` and `id` are `./`, which is relative to the manifest,
   so they resolve to `/` on the root Vercel deploy and stay correct under a
   sub-path (the build uses `base: './'`).
@@ -807,8 +807,9 @@ the render loop or input.
 
 ### Icons
 
-- The mark is the O of the logo (`src/ui/Wordmark.tsx`): the tunnel's glowing
-  hoop, in eight segments. `scripts/generate-icons.ts` draws all of it:
+- The mark is the logo's turbine: three hazard-yellow blades in one of the
+  tunnel's glowing hoops. The logo and the icons share its geometry
+  (`src/ui/emblem.ts`). `scripts/generate-icons.ts` draws all of it:
   `public/icon.svg` (rounded tile), `public/icon-maskable.svg` (full-bleed, hoop
   inside the 40%-radius maskable safe circle) and `public/favicon.svg` (larger,
   bolder and without the glow, so it stays sharp at 16 px).
@@ -857,7 +858,7 @@ the render loop or input.
 - `src/pwa/pwa.ts` captures `beforeinstallprompt` before React mounts
   (`initPwa()` in `main.tsx`). This suppresses Chromium's mini-infobar. It
   also tracks `appinstalled` and `display-mode: standalone`.
-- `src/pwa/InstallAction.tsx`: a small dashed "Install VOIDRUSH" button under
+- `src/pwa/InstallAction.tsx`: a small dashed "Install TURBINE RUSH" button under
   the main-menu actions. It shows only when Chromium has offered a prompt or
   when running on iOS/iPadOS (iPadOS detected as a Mac with touch), and never
   when already installed. It never pops up unprompted.
@@ -934,7 +935,7 @@ The picture shown when a link to the game is shared (X, Discord, WhatsApp, Linke
 ### Asset Details & Storage
 
 - `npm run og` (`scripts/generate-og.ts`) flies a seeded run to the shot, renders it at 2x, adds speed streaks and the logo, and writes all three files. The fan is drawn in the opening phase's blue and gold to match the logo; in a run, fans first appear in the next phase's colours. It needs a GPU.
-- `public/og-image.jpg`: the linked asset, 1200x630. A JPEG because chat apps skip heavy previews, and a new address so platforms do not reuse the old picture.
+- `public/og-image.jpg`: the linked asset, 1200x630. A JPEG because chat apps skip heavy previews, and a new address so platforms do not reuse the old picture (raise `?v=` in `index.html` when the picture changes).
 - `public/og-image.png`, `public/twitter-image.png`: the same picture, for links shared earlier and crawlers that guess the address.
 
 ### Metadata Configuration (`index.html`)
@@ -942,23 +943,23 @@ The picture shown when a link to the game is shared (X, Discord, WhatsApp, Linke
 - **Canonical URL:** `https://getvoidrush.vercel.app/`
 - **Open Graph Metadata:**
   - `og:type`: `website`
-  - `og:site_name`: `VOIDRUSH`
+  - `og:site_name`: `TURBINE RUSH`
   - `og:url`: `https://getvoidrush.vercel.app/`
-  - `og:title`: `VOIDRUSH — Endless Flight`
-  - `og:description`: `VOIDRUSH - a first-person endless flight through a neon-lit steel tunnel. Dodge, thread the gap, go faster.`
-  - `og:image`: `https://getvoidrush.vercel.app/og-image.jpg`
-  - `og:image:secure_url`: `https://getvoidrush.vercel.app/og-image.jpg`
+  - `og:title`: `TURBINE RUSH — Endless Flight`
+  - `og:description`: `TURBINE RUSH - a first-person endless flight through a neon-lit steel tunnel. Dodge, thread the gap, go faster.`
+  - `og:image`: `https://getvoidrush.vercel.app/og-image.jpg?v=2`
+  - `og:image:secure_url`: `https://getvoidrush.vercel.app/og-image.jpg?v=2`
   - `og:image:type`: `image/jpeg`
   - `og:image:width`: `1200`
   - `og:image:height`: `630`
-  - `og:image:alt`: `The VOIDRUSH logo beside a spinning yellow and black fan blocking a dark blue tunnel`
+  - `og:image:alt`: `The TURBINE RUSH logo beside a spinning yellow and black fan blocking a dark blue tunnel`
 - **X / Twitter Card Metadata:**
   - `twitter:card`: `summary_large_image`
   - `twitter:url`: `https://getvoidrush.vercel.app/`
-  - `twitter:title`: `VOIDRUSH — Endless Flight`
-  - `twitter:description`: `VOIDRUSH - a first-person endless flight through a neon-lit steel tunnel. Dodge, thread the gap, go faster.`
-  - `twitter:image`: `https://getvoidrush.vercel.app/og-image.jpg`
-  - `twitter:image:alt`: `The VOIDRUSH logo beside a spinning yellow and black fan blocking a dark blue tunnel`
+  - `twitter:title`: `TURBINE RUSH — Endless Flight`
+  - `twitter:description`: `TURBINE RUSH - a first-person endless flight through a neon-lit steel tunnel. Dodge, thread the gap, go faster.`
+  - `twitter:image`: `https://getvoidrush.vercel.app/og-image.jpg?v=2`
+  - `twitter:image:alt`: `The TURBINE RUSH logo beside a spinning yellow and black fan blocking a dark blue tunnel`
   - `twitter:image:type`: `image/jpeg`
   - `twitter:image:width`: `1200`
   - `twitter:image:height`: `630`
@@ -1020,3 +1021,17 @@ sensitivity so full speed still takes the same lean. Other choices are kept.
 No physical phone or tablet was available. Browser checks use emulated touch and
 synthetic sensor events (`npm run e2e:mobile`; scenarios can be named to run
 side by side).
+
+## Rename to TURBINE RUSH (2026-12-25)
+
+The game was called VOIDRUSH. CrazyGames already lists a different VOIDRUSH
+(November 2026), so it was renamed before submission.
+
+- Changed: logo, icons, share image, page title, app manifest, all in-game text,
+  README and package name.
+- Kept on purpose: the `voidrush-settings` and `voidrush-stats` storage keys and
+  the manifest `id`. Changing them would wipe saved scores or make installed
+  copies a separate app.
+- Also unchanged: the Vercel address, the GitHub repository, internal code
+  identifiers and file header comments, and the original PRD, TRD and Design
+  documents, which are historical.

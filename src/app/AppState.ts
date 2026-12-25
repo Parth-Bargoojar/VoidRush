@@ -1,5 +1,5 @@
 /**
- * VOIDRUSH — the application controller.
+ * TURBINE RUSH — the application controller.
  *
  * Owns the engine, the renderer, the audio graph, input and persistence, and
  * exposes a small command surface to React. React calls methods here; it never
@@ -359,7 +359,7 @@ export class VoidrushApp {
         }
       }
     } catch (error) {
-      console.error('VOIDRUSH: controller input failed:', error);
+      console.error('TURBINE RUSH: controller input failed:', error);
       this.input.setGamepadAxis(0, 0);
     }
   }
@@ -390,7 +390,7 @@ export class VoidrushApp {
    */
   private handleFatalDuringPlay(error: unknown): void {
     const message = error instanceof Error ? error.message : String(error);
-    console.error('VOIDRUSH: run aborted after an unexpected error:', error);
+    console.error('TURBINE RUSH: run aborted after an unexpected error:', error);
     if (this.machine.state === 'PLAYING') {
       this.game.abortRun();
       this.transition('DIE');

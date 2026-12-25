@@ -1,5 +1,5 @@
 /**
- * VOIDRUSH — entry point.
+ * TURBINE RUSH — entry point.
  */
 
 import { StrictMode } from 'react';
@@ -10,7 +10,7 @@ import './index.css';
 
 const container = document.getElementById('root');
 if (!container) {
-  throw new Error('VOIDRUSH: #root is missing from the document');
+  throw new Error('TURBINE RUSH: #root is missing from the document');
 }
 
 // Before React, so an early beforeinstallprompt is never missed.

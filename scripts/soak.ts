@@ -1,5 +1,5 @@
 /**
- * VOIDRUSH — head-less soak harness.
+ * TURBINE RUSH — head-less soak harness.
  *
  * Runs the real simulation with no renderer, driven by the same autopilot bot
  * the test suite uses: five simulated minutes across ten seeds. It answers two
@@ -217,7 +217,7 @@ function main(): void {
   const maxOf = (rs: SeedResult[], pick: (r: SeedResult) => number): number =>
     Math.max(...rs.map(pick));
 
-  console.info('VOIDRUSH soak harness');
+  console.info('TURBINE RUSH soak harness');
   console.info(
     `${MINUTES} simulated minutes x ${SEEDS} seeds at ${Math.round(1 / TIMING.FIXED_DT)} Hz ` +
       `(${STEPS.toLocaleString('en-US')} steps per seed, per pass)`,

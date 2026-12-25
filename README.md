@@ -1,14 +1,14 @@
-# ⚡ VOIDRUSH — Endless Flight
+# ⚡ TURBINE RUSH — Endless Flight
 
 > **High-speed, desktop browser-based first-person 3D obstacle runner built with React, Three.js, and Web Audio API.**
 
-![VOIDRUSH Flight Screenshot](artifacts/browser-qa/02-mid-flight.png)
+![TURBINE RUSH Flight Screenshot](artifacts/browser-qa/02-mid-flight.png)
 
 ---
 
 ## 🚀 Overview
 
-**VOIDRUSH** is an arcade-style, first-person 3D endless flight game. Carried continuously forward through an infinite, procedurally generated armoured tunnel, players dodge incoming solid geometry at extreme speeds using responsive **WASD** steering controls.
+**TURBINE RUSH** is an arcade-style, first-person 3D endless flight game. Carried continuously forward through an infinite, procedurally generated armoured tunnel, players dodge incoming solid geometry at extreme speeds using responsive **WASD** steering controls.
 
 - **Zero External Assets:** 100% generated in code (procedural geometry, dynamic lighting, Web Audio synthesis).
 - **Instant Loading:** Sub-second boot time with offline capability.
@@ -81,7 +81,7 @@ Settings has a live preview dial, so you can feel a change to tilt sensitivity o
 | --- | --- |
 | Touch & drag anywhere | Steer — the joystick appears under whichever thumb you use. Push further to fly faster. |
 
-On phones and tablets VOIDRUSH plays in landscape only. Held upright, a *Turn your phone sideways* screen replaces the menu, and a run in progress pauses until the device is turned back. Where the browser allows it (Chrome on Android), a button on that screen switches to landscape in one tap. Tapping **Play** goes fullscreen and locks the screen to landscape where possible, so tilting the phone mid-run cannot flip the view.
+On phones and tablets TURBINE RUSH plays in landscape only. Held upright, a *Turn your phone sideways* screen replaces the menu, and a run in progress pauses until the device is turned back. Where the browser allows it (Chrome on Android), a button on that screen switches to landscape in one tap. Tapping **Play** goes fullscreen and locks the screen to landscape where possible, so tilting the phone mid-run cannot flip the view.
 
 The joystick is the default on phones and tablets. It is analog: a half-pushed stick steers at half speed, which makes threading narrow gaps easier on glass. The *dynamic* stick starts centred exactly where your thumb lands, anywhere on the screen, and trails behind a thumb that slides well past its rim so reversing is always quick. The *fixed* stick stays in its corner. Under **Settings → Controls** you can switch between the two, limit steering to the left or right hand, change its sensitivity and size, turn vibration on or off, or force the joystick on or off (it shows automatically once you touch the screen, unless tilt is steering).
 
@@ -128,7 +128,7 @@ The joystick is the default on phones and tablets. It is analog: a half-pushed s
 
 ## 🌐 Deploying to Vercel
 
-VOIDRUSH is pre-configured for one-click Vercel deployment via `vercel.json`:
+TURBINE RUSH is pre-configured for one-click Vercel deployment via `vercel.json`:
 
 1. Push your code to GitHub.
 2. Import the repository into [Vercel](https://vercel.com).

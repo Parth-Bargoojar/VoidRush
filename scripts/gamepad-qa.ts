@@ -1,5 +1,5 @@
 /**
- * VOIDRUSH — game controller verification in a real browser.
+ * TURBINE RUSH — game controller verification in a real browser.
  *
  * Serves the production build, replaces `navigator.getGamepads` with a
  * scriptable virtual pad (standard mapping, like an Xbox or PlayStation pad in
@@ -144,7 +144,7 @@ const LEFT = 14;
 const RIGHT = 15;
 
 async function main(): Promise<void> {
-  console.info('VOIDRUSH controller verification (virtual standard gamepad)\n');
+  console.info('TURBINE RUSH controller verification (virtual standard gamepad)\n');
   await mkdir(OUT_DIR, { recursive: true });
   let server: PreviewServer | null = null;
   const browser = await chromium.launch({

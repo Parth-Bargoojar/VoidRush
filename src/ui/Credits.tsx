@@ -24,7 +24,7 @@ export function Credits({ onBack, onHover }: CreditsProps): JSX.Element {
   return (
     <Modal
       title="Credits"
-      eyebrow="VOIDRUSH v1.0"
+      eyebrow="TURBINE RUSH v1.0"
       backdrop="menu"
       size="md"
       onClose={onBack}

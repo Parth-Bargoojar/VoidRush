@@ -1,5 +1,5 @@
 /**
- * VOIDRUSH — device capabilities the interface adapts to.
+ * TURBINE RUSH — device capabilities the interface adapts to.
  *
  * Touch is tracked as a small external store rather than decided once, because
  * hybrid devices (a laptop with a touchscreen, a tablet with a keyboard) change
@@ -170,7 +170,7 @@ export function useFullscreen(): boolean {
 /* ------------------------------------------------------------------ *
  * Orientation
  *
- * On phones and tablets VOIDRUSH plays in landscape only: the tunnel gets the
+ * On phones and tablets TURBINE RUSH plays in landscape only: the tunnel gets the
  * full width of the screen and tilt is calibrated for a sideways grip. Held
  * upright, RotateGate replaces every screen and no run can start or resume.
  * ------------------------------------------------------------------ */

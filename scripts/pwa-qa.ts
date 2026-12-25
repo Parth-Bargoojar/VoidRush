@@ -1,5 +1,5 @@
 /**
- * VOIDRUSH — PWA verification.
+ * TURBINE RUSH — PWA verification.
  *
  * Serves the production build with `vite preview` and checks, in a real
  * headless Chromium: manifest and icons, Chromium's own installability verdict
@@ -70,7 +70,7 @@ try {
     background_color: string;
     icons: { src: string; sizes: string; purpose: string }[];
   };
-  check(manifest.name === 'VOIDRUSH' && manifest.short_name === 'VOIDRUSH', 'manifest names');
+  check(manifest.name === 'TURBINE RUSH' && manifest.short_name === 'TURBINE RUSH', 'manifest names');
   check(manifest.display === 'standalone', 'manifest display standalone');
   check(manifest.orientation === 'landscape', 'manifest orientation landscape');
   check(
@@ -253,7 +253,7 @@ try {
   await iosPage.goto(`${base}?qa=1`);
   await waitFor(iosPage, stateIs('MENU'));
   const install = iosPage.locator('.pwa-install');
-  check(await install.isVisible().catch(() => false), 'iOS shows Install VOIDRUSH action');
+  check(await install.isVisible().catch(() => false), 'iOS shows Install TURBINE RUSH action');
   await install.click();
   check(
     await iosPage.getByText('Add to Home Screen').isVisible().catch(() => false),

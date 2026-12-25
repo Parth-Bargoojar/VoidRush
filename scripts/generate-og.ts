@@ -1,5 +1,5 @@
 /**
- * VOIDRUSH — share image pipeline.
+ * TURBINE RUSH — share image pipeline.
  *
  * Makes the 1200x630 picture shown when a link to the game is shared: a frame
  * from the real engine, a run flying at a fan, with the logo beside it. Needs a
@@ -116,7 +116,7 @@ const layout = (frame: string): string => `<!doctype html><style>
     flex-direction: column; justify-content: center; }
   .wordmark { display: block; width: 100%; overflow: visible; filter: drop-shadow(0 6px 24px rgba(0,0,0,.6)); }
   .wordmark__hoop { stroke: #f4fbff;
-    filter: drop-shadow(0 0 5px rgba(120,214,255,.95)) drop-shadow(0 0 18px rgba(56,170,255,.75)); }
+    filter: drop-shadow(0 0 9px rgba(120,214,255,.95)) drop-shadow(0 0 32px rgba(56,170,255,.75)); }
   .line { margin: 34px 0 0; color: #fff; font-size: 37px; line-height: 1.25; font-weight: 700;
     text-shadow: 0 2px 14px rgba(0,0,0,.7); }
   .line b { color: #ffd447; font-weight: 700; }

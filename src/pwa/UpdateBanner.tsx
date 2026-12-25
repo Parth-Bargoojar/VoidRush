@@ -23,7 +23,7 @@ export function UpdateBanner({ midRun }: UpdateBannerProps): JSX.Element | null 
       <div className="pwa-banner__text">
         <strong className="pwa-banner__title">Update available</strong>
         <span>
-          A new version of VOIDRUSH is ready.{midRun ? ' Updating ends the current run.' : ''}
+          A new version of TURBINE RUSH is ready.{midRun ? ' Updating ends the current run.' : ''}
         </span>
       </div>
       <div className="pwa-banner__actions">

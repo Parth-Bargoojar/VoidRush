@@ -1,5 +1,5 @@
 /**
- * The optional INSTALL VOIDRUSH action. Renders nothing unless installing is
+ * The optional INSTALL TURBINE RUSH action. Renders nothing unless installing is
  * actually possible: Chromium offered a prompt, or this is iOS/iPadOS, where the
  * only route is Share → Add to Home Screen and the steps are shown on request.
  * Hidden once installed or when running as the installed app.
@@ -33,13 +33,13 @@ export function InstallAction({ onHover, onClick }: InstallActionProps): JSX.Ele
           else setGuide(true);
         }}
       >
-        Install VOIDRUSH
+        Install TURBINE RUSH
         <Download size={20} strokeWidth={2} aria-hidden="true" />
       </button>
 
       {guide && (
         <Modal
-          title="Install VOIDRUSH"
+          title="Install TURBINE RUSH"
           eyebrow="Home Screen"
           backdrop="menu"
           size="sm"
@@ -69,7 +69,7 @@ export function InstallAction({ onHover, onClick }: InstallActionProps): JSX.Ele
             </li>
           </ol>
           <p className="caption">
-            VOIDRUSH then opens full screen from its icon and plays offline. Scores and settings
+            TURBINE RUSH then opens full screen from its icon and plays offline. Scores and settings
             stay on this device.
           </p>
         </Modal>

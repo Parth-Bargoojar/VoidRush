@@ -29,8 +29,8 @@ export default defineConfig({
       devOptions: { enabled: false },
       manifest: {
         id: './',
-        name: 'VOIDRUSH',
-        short_name: 'VOIDRUSH',
+        name: 'TURBINE RUSH',
+        short_name: 'TURBINE RUSH',
         description:
           'A first-person endless flight through a neon-lit steel tunnel. Dodge, thread the gap, go faster.',
         // Relative to the manifest, so this is `/` on a root deploy and still

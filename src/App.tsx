@@ -1,5 +1,5 @@
 /**
- * VOIDRUSH — the React root.
+ * TURBINE RUSH — the React root.
  *
  * React owns the screens and a HUD that updates from a 15 Hz snapshot. It never
  * touches per-frame simulation state: the only channel from the engine is
@@ -35,7 +35,7 @@ import type { ControlInfo, GameState, PersistedStats, RunStats, Settings } from 
 import './ui/ui.css';
 
 const CANVAS_LABEL =
-  'VOIDRUSH gameplay area. Use W A S D, a game controller, device tilt or the on-screen joystick to move through incoming obstacles. Press Escape, Start or the pause button to pause.';
+  'TURBINE RUSH gameplay area. Use W A S D, a game controller, device tilt or the on-screen joystick to move through incoming obstacles. Press Escape, Start or the pause button to pause.';
 
 /** What happens once tilt calibration finishes. */
 type AfterCalibration = 'start' | 'resume' | 'return';

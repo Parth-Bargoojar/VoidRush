@@ -1,5 +1,5 @@
 /**
- * VOIDRUSH — automated browser verification.
+ * TURBINE RUSH — automated browser verification.
  *
  * Serves the production build, drives it with a real headless Chromium, and
  * captures screenshots and the console at every step. Everything asserted here
@@ -162,7 +162,7 @@ async function main(): Promise<void> {
   await rm(OUT_DIR, { recursive: true, force: true });
   await mkdir(OUT_DIR, { recursive: true });
 
-  console.info('VOIDRUSH browser verification');
+  console.info('TURBINE RUSH browser verification');
   console.info('  renderer: headless Chromium on SwiftShader (software; no GPU present)\n');
 
   let server: PreviewServer | null = null;
@@ -206,7 +206,7 @@ async function main(): Promise<void> {
     await page.waitForTimeout(800);
     await shoot(page, '01-main-menu');
 
-    check(await page.locator('h1.title').innerText() === 'VOIDRUSH', 'title renders as VOIDRUSH');
+    check(await page.locator('h1.title').innerText() === 'TURBINE RUSH', 'title renders as TURBINE RUSH');
     check(await page.locator('canvas').count() === 1, 'exactly one canvas / WebGL context');
     check(
       (await page.locator('button', { hasText: 'Play' }).count()) === 1,

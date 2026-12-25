@@ -6,12 +6,12 @@
       <stop offset="0.55" stop-color="#0a1d36"/>
       <stop offset="1" stop-color="#060b14"/>
     </radialGradient>
-    <radialGradient id="void" cx="50%" cy="50%" r="50%">
+    <radialGradient id="bore" cx="50%" cy="50%" r="50%">
       <stop offset="0" stop-color="#02050a"/>
-      <stop offset="0.5" stop-color="#051225"/>
+      <stop offset="0.6" stop-color="#051225"/>
       <stop offset="1" stop-color="#125a99"/>
     </radialGradient>
-    <linearGradient id="lamp" x1="0" y1="66" x2="0" y2="446" gradientUnits="userSpaceOnUse">
+    <linearGradient id="lamp" x1="0" y1="-196" x2="0" y2="196" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#ffffff"/>
       <stop offset="1" stop-color="#d5efff"/>
     </linearGradient>
@@ -19,8 +19,17 @@
     <filter id="near" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter>
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#tile)"/>
-  <circle cx="256" cy="256" r="152" fill="url(#void)"/>
-  <circle cx="256" cy="256" r="152" fill="none" stroke-width="76" stroke="#2fa4ff" opacity="0.85" filter="url(#wide)"/>
-  <circle cx="256" cy="256" r="152" fill="none" stroke-width="76" stroke="#7fd8ff" opacity="0.95" filter="url(#near)"/>
-  <circle cx="256" cy="256" r="152" fill="none" stroke-width="76" stroke="url(#lamp)" stroke-dasharray="108.38 11" stroke-dashoffset="54.19"/>
+  <g transform="translate(256 256) scale(1)">
+    <circle r="171" fill="url(#bore)"/>
+    <circle r="171" fill="none" stroke-width="50" stroke="#2fa4ff" opacity="0.85" filter="url(#wide)"/>
+    <circle r="171" fill="none" stroke-width="50" stroke="#7fd8ff" opacity="0.95" filter="url(#near)"/>
+    <circle r="171" fill="none" stroke-width="50" stroke="url(#lamp)" stroke-dasharray="123.30 11" stroke-dashoffset="61.65"/>
+    <g fill="#ffc21a">
+      <path d="M-15 -26L-33 -118L-14 -136L40 -128L17 -26Z" transform="rotate(22)"/>
+      <path d="M-15 -26L-33 -118L-14 -136L40 -128L17 -26Z" transform="rotate(142)"/>
+      <path d="M-15 -26L-33 -118L-14 -136L40 -128L17 -26Z" transform="rotate(262)"/>
+      <circle r="40"/>
+    </g>
+    <circle r="17" fill="#05101f"/>
+  </g>
 </svg>

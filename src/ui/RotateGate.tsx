@@ -57,7 +57,7 @@ export function RotateGate({ midRun, onClick }: RotateGateProps): JSX.Element {
         <p className="rotate-gate__body" id="rotate-gate-body">
           {midRun
             ? 'Your run is paused. Turn back to landscape to carry on.'
-            : 'VOIDRUSH is played in landscape, so you can see what’s coming.'}
+            : 'TURBINE RUSH is played in landscape, so you can see what’s coming.'}
         </p>
       </div>
 

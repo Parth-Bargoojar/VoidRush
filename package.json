@@ -1,9 +1,9 @@
 {
-  "name": "voidrush",
+  "name": "turbine-rush",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "VOIDRUSH - browser-based first-person endless obstacle runner",
+  "description": "TURBINE RUSH - browser-based first-person endless obstacle runner",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

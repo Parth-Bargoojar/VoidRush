@@ -72,7 +72,7 @@ export function MainMenu({
       <div className="menu">
         <div className="menu__brand">
           <h1 className="title">
-            <span className="visually-hidden">VOIDRUSH</span>
+            <span className="visually-hidden">TURBINE RUSH</span>
             <Wordmark />
           </h1>
           <p className="subtitle">Endless flight</p>

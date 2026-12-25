@@ -1,5 +1,5 @@
 /**
- * VOIDRUSH — automated mobile/tilt verification.
+ * TURBINE RUSH — automated mobile/tilt verification.
  *
  * Serves the production build and drives it in headless Chromium emulating a
  * touch phone. Device orientation is synthesised: an in-page emitter dispatches
@@ -264,7 +264,7 @@ async function main(): Promise<void> {
   // A partial run may have others beside it: leave their screenshots alone.
   if (requested.length === 0) await rm(OUT_DIR, { recursive: true, force: true });
   await mkdir(OUT_DIR, { recursive: true });
-  console.info('VOIDRUSH mobile / tilt verification (emulated touch device, synthetic sensor)\n');
+  console.info('TURBINE RUSH mobile / tilt verification (emulated touch device, synthetic sensor)\n');
 
   let server: PreviewServer | null = null;
   let browser: Browser | null = null;
