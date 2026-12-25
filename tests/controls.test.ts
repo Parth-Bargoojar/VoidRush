@@ -108,11 +108,11 @@ describe('control settings', () => {
   it('defaults to AUTO with the documented tilt tuning', () => {
     expect(DEFAULT_SETTINGS.controlMode).toBe('auto');
     expect(DEFAULT_SETTINGS.tiltSensitivity).toBe(1);
-    expect(DEFAULT_SETTINGS.tiltDeadZone).toBe(2);
+    expect(DEFAULT_SETTINGS.tiltDeadZone).toBe(1);
     expect(DEFAULT_SETTINGS.tiltInvertX).toBe(false);
     expect(DEFAULT_SETTINGS.tiltInvertY).toBe(false);
-    expect(TILT.MAX_TILT).toBe(22);
-    expect(TILT.RESPONSE_EXPONENT).toBe(1.35);
+    expect(TILT.MAX_ROLL).toBe(18);
+    expect(TILT.MAX_PITCH).toBe(15);
     expect(TILT.SENSOR_TIMEOUT_MS).toBe(500);
   });
 
@@ -199,6 +199,36 @@ describe('settings migration', () => {
     ).toBe('tilt');
     const current = { ...V1, touchControls: 'on', controlMode: 'auto', version: SETTINGS_VERSION };
     expect(migrateSettings(current)).toBe(current);
+  });
+
+  it('v2 → v3: gives untouched defaults the new tuning', () => {
+    // Exactly what version 2 stored for a player who never opened Settings.
+    const settings = normaliseSettings(
+      migrateSettings({
+        ...V1,
+        joystickSide: 'left',
+        controlMode: 'tilt',
+        tiltSensitivity: 1,
+        tiltDeadZone: 2,
+        version: 2,
+      }),
+    );
+    expect(settings.tiltSensitivity).toBe(DEFAULT_SETTINGS.tiltSensitivity);
+    expect(settings.tiltDeadZone).toBe(DEFAULT_SETTINGS.tiltDeadZone);
+    expect(settings.joystickSide).toBe('either');
+    expect(settings.joystickSensitivity).toBe(DEFAULT_SETTINGS.joystickSensitivity);
+    expect(settings.controlMode).toBe('tilt');
+    expect(settings.fov).toBe(V1.fov);
+  });
+
+  it('v2 → v3: keeps choices, with full speed at the same lean', () => {
+    const settings = normaliseSettings(
+      migrateSettings({ ...V1, tiltSensitivity: 1.5, tiltDeadZone: 3.5, version: 2 }),
+    );
+    expect(settings.joystickSide).toBe('right');
+    expect(settings.tiltDeadZone).toBe(3.5);
+    const before = 22 / 1.5;
+    expect(Math.abs(TILT.MAX_ROLL / settings.tiltSensitivity - before)).toBeLessThan(0.5);
   });
 
   it('is pure and total', () => {

@@ -293,6 +293,7 @@ export function App(): JSX.Element {
           mode={settings.joystickMode}
           side={settings.joystickSide}
           size={settings.joystickSize}
+          sensitivity={settings.joystickSensitivity}
           onAxis={steer}
         />
       )}
@@ -357,7 +358,16 @@ export function App(): JSX.Element {
           touch={touchDetected}
           control={control}
           gamepad={gamepad}
-          onChange={(patch) => appRef.current?.updateSettings(patch)}
+          onChange={(patch) => {
+            const instance = appRef.current;
+            if (!instance) return;
+            instance.updateSettings(patch);
+            // Choosing Tilt is itself a tap, so iOS can show its motion prompt
+            // now and the preview works straight away.
+            if (patch.controlMode === 'tilt') void instance.prepareTilt();
+          }}
+          readTilt={(out) => appRef.current?.readTiltAim(out)}
+          centreTilt={() => appRef.current?.recentreTilt() ?? false}
           onEnableTilt={click((instance) => void instance.enableTilt())}
           onRecalibrate={click((instance) => {
             if (instance.controlInfo.active === 'tilt') setCalibration('return');

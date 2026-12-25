@@ -584,6 +584,9 @@ browser pass clean with 0 console errors; production build succeeds.
 
 ## 23. Mobile & Tablet Tilt Controls (2026-09-24)
 
+> The tuning, calibration flow and defaults below were replaced on 2026-12-25; see
+> "Mobile Controls Rebuild" at the end of this file. The architecture still holds.
+
 Owner-directed upgrade: phones and tablets steer by tilting the device, and the
 keyboard is unchanged. This extends the existing input path; it does not add a
 second movement system.
@@ -965,3 +968,55 @@ The picture shown when a link to the game is shared (X, Discord, WhatsApp, Linke
 - **PWA Service Worker (`vite.config.ts`):** Excluded `**/og-image.png`, `**/twitter-image.png`, and `**/Twitter-image.png` from Workbox precache using `globIgnores`. Prevents unnecessary cache bloat on client devices while keeping PWA precache footprint compact (~817 KiB).
 - **Vercel Edge Headers (`vercel.json`):** Configured `Cache-Control: public, max-age=86400, stale-while-revalidate=604800` for `/(og-image|twitter-image).(png|jpg)` for fast CDN delivery and revalidation.
 
+---
+
+## 25. Mobile Controls Rebuild (2026-12-25)
+
+Owner-directed: the joystick and tilt both felt poor, and a new player should
+never need Settings before playing. All tuning is in `src/config/JoystickConfig.ts`
+and `src/config/TiltConfig.ts`; the shared curve is `src/input/response.ts`.
+
+### Joystick
+
+| Was | Now |
+|---|---|
+| Base nudged on screen, so a thumb landing near an edge steered at 58–87% at once | Base starts exactly under the thumb: a touch never steers |
+| Left half of the screen only | Either thumb, anywhere (`joystickSide: 'either'`); left or right half optional |
+| Base never moves; a thumb 130 px out needs 164 px to reverse | Base trails beyond 1.3 travels; the same reversal needs 95 px |
+| No sensitivity setting | `joystickSensitivity`, 0.5–2 |
+
+Travel toward a nearby screen edge shrinks to fit the glass that is left. A second
+finger is ignored while the first steers, but takes over from a resting one.
+
+### Tilt
+
+| Was | Now |
+|---|---|
+| Full speed at 22°, exponent 1.35: a 10° turn gave 29% | 18° turn / 15° tip, nearly straight curve: 10° gives 60% |
+| Dead zone 2° | 1°, plus 5% of the other axis's tilt |
+| Fixed 35 ms low-pass | One Euro filter: smooth when still, immediate when moving |
+| Neutral measured once per session | Taken on every start and resume, and follows a sagging grip (never a lean over 5°) |
+| A reclined phone needed a bigger turn | Roll gain by grip angle, capped at 1.35 |
+| 2.2 s calibration screen | About 1.4 s, first tilt run and after rotation only |
+| Silence timed by wall clock: a stalled frame paused the run as "signal lost" | Timed in game time |
+
+### How the numbers were chosen
+
+A simulated pilot (reaction delay, limited thumb and wrist speed, tremor, slow
+sag) flew the real game through the old and new pipelines, 75 simulated minutes
+or more per figure. Tilt crashes per minute fell from 3.3–5.6 to 2.3–2.6 and no
+longer depend on the grip. Joystick crash rates did not change (0.90 and 0.89):
+its gains are the direct fixes above. The pilot's tremor and speed limits are
+assumptions, so this ranks tunings; it does not replace trying a real phone.
+
+### Settings version 3
+
+Every save stores every field, so existing players had the old defaults written
+down. Migration drops values equal to an old default and converts a chosen tilt
+sensitivity so full speed still takes the same lean. Other choices are kept.
+
+### Not verified
+
+No physical phone or tablet was available. Browser checks use emulated touch and
+synthetic sensor events (`npm run e2e:mobile`; scenarios can be named to run
+side by side).

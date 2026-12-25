@@ -7,11 +7,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TILT } from '../src/config/TiltConfig';
 import { GyroscopeInput, type TiltEnvironment } from '../src/input/GyroscopeInput';
+import { expoCurve } from '../src/input/response';
 import {
   CalibrationAccumulator,
+  centringShift,
   DEFAULT_TUNING,
+  gripGain,
   normaliseScreenAngle,
   pitchOf,
+  PoseFilter,
   rollOf,
   shapeAxis,
   smoothToward,
@@ -238,15 +242,22 @@ describe('response curve', () => {
   });
 
   it('reaches full deflection at the maximum effective tilt, and clamps beyond', () => {
-    expect(shapeAxis(TILT.MAX_TILT, DZ, 1)).toBeCloseTo(1, 9);
+    expect(shapeAxis(TILT.MAX_ROLL, DZ, 1)).toBeCloseTo(1, 9);
     expect(shapeAxis(90, DZ, 1)).toBe(1);
     expect(shapeAxis(-90, DZ, 1)).toBe(-1);
   });
 
-  it('is nonlinear: precise near neutral, full with a deliberate lean', () => {
-    const halfway = DZ + (TILT.MAX_TILT - DZ) / 2;
-    expect(shapeAxis(halfway, DZ, 1)).toBeCloseTo(Math.pow(0.5, TILT.RESPONSE_EXPONENT), 9);
+  it('is a little finer near neutral, and brisk at a medium lean', () => {
+    const halfway = DZ + (TILT.MAX_ROLL - DZ) / 2;
+    expect(shapeAxis(halfway, DZ, 1)).toBeCloseTo(expoCurve(0.5, TILT.EXPO), 9);
     expect(shapeAxis(halfway, DZ, 1)).toBeLessThan(0.5);
+    // The old curve gave 0.29 here, which felt dead.
+    expect(shapeAxis(10, DZ, 1)).toBeGreaterThan(0.45);
+  });
+
+  it('needs less pitch than roll for full speed', () => {
+    expect(shapeAxis(TILT.MAX_PITCH, DZ, 1, TILT.MAX_PITCH)).toBeCloseTo(1, 9);
+    expect(shapeAxis(TILT.MAX_PITCH, DZ, 1)).toBeLessThan(1);
   });
 
   it('is monotonic and odd-symmetric', () => {
@@ -260,7 +271,7 @@ describe('response curve', () => {
   });
 
   it('sensitivity divides the tilt needed for full deflection', () => {
-    expect(shapeAxis(TILT.MAX_TILT / 2, DZ, 2)).toBeCloseTo(1, 9);
+    expect(shapeAxis(TILT.MAX_ROLL / 2, DZ, 2)).toBeCloseTo(1, 9);
     expect(shapeAxis(10, DZ, 2)).toBeGreaterThan(shapeAxis(10, DZ, 1));
     expect(shapeAxis(10, DZ, 0.5)).toBeLessThan(shapeAxis(10, DZ, 1));
   });
@@ -294,6 +305,75 @@ describe('response curve', () => {
     steeringFromUp(up, neutral, { ...DEFAULT_TUNING, invertY: true }, scratch, inverted);
     expect(inverted.x).toBeCloseTo(plain.x, 12);
     expect(inverted.y).toBeCloseTo(-plain.y, 12);
+  });
+});
+
+describe('grip compensation', () => {
+  /** Turns a phone held at `grip` degrees from flat like a wheel, by `turn`. */
+  function wheel(grip: number, turn: number): { x: number; y: number } {
+    const rad = Math.PI / 180;
+    const up = {
+      x: -Math.sin(turn * rad) * Math.sin(grip * rad),
+      y: Math.cos(turn * rad) * Math.sin(grip * rad),
+      z: Math.cos(grip * rad),
+    };
+    const out = { x: 0, y: 0 };
+    steeringFromUp(up, { roll: 0, pitch: grip }, DEFAULT_TUNING, { x: 0, y: 0 }, out);
+    return out;
+  }
+
+  it('is 1 upright, grows as the phone reclines, and is capped', () => {
+    expect(gripGain(90)).toBeCloseTo(1, 9);
+    expect(gripGain(45)).toBeGreaterThan(1.1);
+    expect(gripGain(5)).toBe(TILT.GRIP_GAIN_MAX);
+    expect(gripGain(0)).toBe(TILT.GRIP_GAIN_MAX);
+  });
+
+  it('a turn like a wheel steers without climbing or diving, at any usual grip', () => {
+    for (const grip of [35, 45, 60, 80]) {
+      for (const turn of [-18, -10, 10, 18]) {
+        const { x, y } = wheel(grip, turn);
+        expect(Math.sign(x)).toBe(Math.sign(turn));
+        expect(Math.abs(x)).toBeGreaterThan(0.25);
+        expect(Math.abs(y)).toBeLessThan(0.05);
+      }
+    }
+  });
+});
+
+describe('pose filter', () => {
+  const pose = (roll: number): { x: number; y: number; z: number } => {
+    const up = vec3();
+    upInScreenFrame(roll, HOLD_GAMMA, 90, up);
+    return up;
+  };
+
+  it('takes the first reading, and the first after a gap, as it is', () => {
+    const filter = new PoseFilter();
+    filter.add(pose(12), Infinity);
+    expect(rollOf(filter.up)).toBeCloseTo(12, 6);
+    filter.add(pose(-20), TILT.FILTER_MAX_GAP * 2);
+    expect(rollOf(filter.up)).toBeCloseTo(-20, 6);
+  });
+
+  it('smooths sensor noise while still, yet keeps up with a quick dodge', () => {
+    const filter = new PoseFilter();
+    filter.add(pose(0), Infinity);
+    let worst = 0;
+    for (let i = 0; i < 120; i += 1) {
+      filter.add(pose(i % 2 === 0 ? 0.3 : -0.3), 1 / 60);
+      worst = Math.max(worst, Math.abs(rollOf(filter.up)));
+    }
+    expect(worst).toBeLessThan(0.2);
+    // 15 degrees in 100 ms, then two more readings.
+    for (let i = 1; i <= 8; i += 1) filter.add(pose(Math.min(15, i * 2.5)), 1 / 60);
+    expect(rollOf(filter.up)).toBeGreaterThan(13.5);
+  });
+
+  it('survives readings with no time between them', () => {
+    const filter = new PoseFilter();
+    for (let i = 0; i < 5; i += 1) filter.add(pose(i), 0);
+    expect(Number.isFinite(rollOf(filter.up))).toBe(true);
   });
 });
 
@@ -573,6 +653,104 @@ describe('gyroscope input: steering', () => {
   });
 });
 
+describe('gyroscope input: automatic centring', () => {
+  it('takes the current grip as neutral at once, with no countdown', () => {
+    const h = harness();
+    const gyro = new GyroscopeInput(h.env);
+    const onCalibrationChange = vi.fn();
+    gyro.setCallbacks({ onCalibrationChange });
+    gyro.start();
+    expect(gyro.recentre()).toBe(false); // Nothing seen yet.
+    fly(h, gyro, 0.5, 6, -60);
+    expect(gyro.recentre()).toBe(true);
+    expect(gyro.calibrated).toBe(true);
+    expect(onCalibrationChange).toHaveBeenCalledWith(true);
+    fly(h, gyro, 0.3, 6, -60);
+    expect(gyro.x).toBeCloseTo(0, 6);
+    expect(gyro.y).toBeCloseTo(0, 6);
+    fly(h, gyro, 0.3, 6 + 20, -60);
+    expect(gyro.x).toBeGreaterThan(0.9);
+  });
+
+  it('keeps the old neutral when the device is being waved about', () => {
+    const h = harness();
+    const gyro = calibrated(h);
+    for (let i = 0; i < 60; i += 1) {
+      h.clock.t += 16;
+      h.read(i % 12 < 6 ? 30 : -30, HOLD_GAMMA);
+    }
+    expect(gyro.recentre()).toBe(false);
+    fly(h, gyro, 0.5);
+    expect(gyro.x).toBeCloseTo(0, 3);
+  });
+
+  it('takes a new posture even when the readings stalled just before', () => {
+    const h = harness();
+    const gyro = calibrated(h);
+    fly(h, gyro, 0.8, 4, -70);
+    h.clock.t += 400;
+    h.read(4, -70);
+    expect(gyro.recentre()).toBe(true);
+    fly(h, gyro, 0.3, 4, -70);
+    expect(Math.abs(gyro.y)).toBeLessThan(1e-6);
+  });
+
+  it('keeps trying for a moment when asked while the device is moving', () => {
+    const h = harness();
+    const gyro = calibrated(h);
+    for (let i = 0; i < 30; i += 1) {
+      h.clock.t += 16;
+      h.read(i % 12 < 6 ? 30 : -30, HOLD_GAMMA);
+    }
+    expect(gyro.recentre()).toBe(false);
+    fly(h, gyro, 1, 0, -70); // Comes to rest in a new posture.
+    expect(Math.abs(gyro.y)).toBeLessThan(0.01);
+    // The offer lapses: a later lean is steering, not a new neutral.
+    fly(h, gyro, 2, 20, -70);
+    expect(gyro.x).toBeGreaterThan(0.9);
+  });
+
+  it('undoes the nudge of tapping the button within a second', () => {
+    const h = harness();
+    const gyro = new GyroscopeInput(h.env);
+    gyro.start();
+    fly(h, gyro, 0.5, 3, HOLD_GAMMA); // Tipped 3 degrees by the tap.
+    expect(gyro.recentre()).toBe(true);
+    fly(h, gyro, 1, 0, HOLD_GAMMA);
+    expect(gyro.x).toBeCloseTo(0, 3);
+  });
+
+  it('follows a grip that slowly sags, so it never becomes drift', () => {
+    const h = harness();
+    const gyro = calibrated(h);
+    // 8 degrees over 40 seconds.
+    for (let i = 0; i < 80; i += 1) fly(h, gyro, 0.5, HOLD_BETA, HOLD_GAMMA - i * 0.1);
+    expect(Math.abs(gyro.y)).toBeLessThan(0.1);
+  });
+
+  it('never absorbs a deliberate lean', () => {
+    expect(centringShift(TILT.CENTRE_BAND, 1, 0.1)).toBe(0);
+    expect(centringShift(-20, 1, 0.1)).toBe(0);
+    const h = harness();
+    const gyro = calibrated(h);
+    fly(h, gyro, 0.5, HOLD_BETA + 12, HOLD_GAMMA);
+    const before = gyro.x;
+    fly(h, gyro, 5, HOLD_BETA + 12, HOLD_GAMMA);
+    expect(gyro.x).toBeCloseTo(before, 6);
+    fly(h, gyro, 0.5);
+    expect(gyro.x).toBeCloseTo(0, 3);
+  });
+
+  it('does not write off a sensor because the page was in the background', () => {
+    const h = harness();
+    const gyro = new GyroscopeInput(h.env);
+    gyro.start();
+    h.clock.t += 60_000;
+    gyro.update(DT);
+    expect(gyro.status).toBe('waiting');
+  });
+});
+
 describe('gyroscope input: sensor loss', () => {
   it('marks the sensor lost after the timeout and eases the output to zero', () => {
     const h = harness();
@@ -599,6 +777,17 @@ describe('gyroscope input: sensor loss', () => {
 
     // Readings return: steering resumes.
     fly(h, gyro, 0.3, HOLD_BETA + 25, HOLD_GAMMA);
+    expect(gyro.status).toBe('active');
+    expect(gyro.x).toBeGreaterThan(0.9);
+  });
+
+  it('does not mistake a stalled frame for a dead sensor', () => {
+    const h = harness();
+    const gyro = calibrated(h);
+    fly(h, gyro, 0.3, HOLD_BETA + 25, HOLD_GAMMA);
+    // Two seconds frozen; the loop then catches up by at most a few steps.
+    h.clock.t += 2000;
+    for (let i = 0; i < 8; i += 1) gyro.update(DT);
     expect(gyro.status).toBe('active');
     expect(gyro.x).toBeGreaterThan(0.9);
   });

@@ -1,21 +1,16 @@
 /**
  * The on-screen joystick, built for a phone held in landscape.
  *
- * DYNAMIC (the default) is the layout most mobile action games settle on. The
- * stick rests as a ghost in the lower corner to show where the thumb goes. A
- * touch anywhere on that side of the screen places the base right under the
- * thumb, so every drag starts from centre with no jump. The base then stays
- * where it was placed for the whole drag: it never slides after the thumb, and
- * past the rim the knob pins to the edge at full deflection. On release it
- * glides back to its corner. FIXED keeps the base in the corner for players who
- * want a physical anchor; a drag must start on or near the stick.
+ * DYNAMIC (the default) puts the base exactly under the thumb wherever it
+ * lands, so a touch never steers by itself and there is no target to find by
+ * feel. The base holds still through ordinary pushes; a thumb that slides well
+ * past the rim takes it along on a short leash, so reversing is always quick.
+ * On release it glides back to its corner. FIXED keeps the base in the corner
+ * for players who want a physical anchor; a drag must start on or near it.
  *
- * The other half of the screen is left alone, so the second thumb can rest or
- * reach the pause button without taking over the stick.
- *
- * The output is analog: a half-pushed stick flies at half speed, which is what
- * makes threading a narrow gap possible on glass. A small radial dead zone keeps
- * a resting thumb from drifting.
+ * Steering is the only thing a thumb does here, so by default either thumb may
+ * do it, anywhere on the screen. A second touch is ignored while the first is
+ * steering, but takes over from a thumb that is only resting on the glass.
  *
  * Like the HUD, this never causes a per-frame React render: pointer moves write
  * transforms straight to the DOM and the axis straight to the input manager.
@@ -23,14 +18,16 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { JOYSTICK } from '../config/JoystickConfig';
 import type { JoystickMode, JoystickSide } from '../types';
 import {
-  FIXED_GRAB_RADII,
+  dragStick,
   inSteeringZone,
-  readStick,
-  spawnCentre,
   stickRadius,
+  stickTravel,
   type Point,
+  type StickGeometry,
+  type StickReading,
 } from './joystick';
 
 interface TouchControlsProps {
@@ -38,13 +35,20 @@ interface TouchControlsProps {
   side: JoystickSide;
   /** Radius multiplier from settings. */
   size: number;
+  /** Divides the thumb travel needed for full speed. */
+  sensitivity: number;
   onAxis: (x: number, y: number) => void;
 }
+
+/** Remembered between runs: the hint has done its job, and which thumb steers. */
+let hintDone = false;
+let lastSide: 'left' | 'right' = 'left';
 
 export function TouchControls({
   mode,
   side,
   size,
+  sensitivity,
   onAxis: onAxisProp,
 }: TouchControlsProps): JSX.Element {
   const layerRef = useRef<HTMLDivElement>(null);
@@ -54,7 +58,13 @@ export function TouchControls({
 
   const pointerId = useRef<number | null>(null);
   const centre = useRef<Point>({ x: 0, y: 0 });
-  const [showHint, setShowHint] = useState(true);
+  // Reused for every move, so a drag allocates nothing.
+  const reading = useRef<StickReading>({ axisX: 0, axisY: 0, knobX: 0, knobY: 0 });
+  const geometry = useRef<StickGeometry>({ radius: 0, travel: 0, width: 0, height: 0 });
+  const [showHint, setShowHint] = useState(!hintDone);
+  // With either thumb allowed, the stick waits where it was last used.
+  const [restSide, setRestSide] = useState(lastSide);
+  const corner = side === 'either' ? restSide : side;
 
   // The parent re-renders with the HUD; route through a ref so a new callback
   // identity can never reset the stick mid-drag.
@@ -62,10 +72,14 @@ export function TouchControls({
   axisRef.current = onAxisProp;
   const onAxis = (x: number, y: number): void => axisRef.current(x, y);
 
-  const radius = useCallback(
-    (): number => stickRadius(size, window.innerWidth, window.innerHeight),
-    [size],
-  );
+  const measure = useCallback((): StickGeometry => {
+    const g = geometry.current;
+    g.width = window.innerWidth;
+    g.height = window.innerHeight;
+    g.radius = stickRadius(size, g.width, g.height);
+    g.travel = stickTravel(g.radius, sensitivity);
+    return g;
+  }, [size, sensitivity]);
 
   const restPoint = useCallback((): Point => {
     const rect = anchorRef.current?.getBoundingClientRect();
@@ -83,10 +97,10 @@ export function TouchControls({
   }, []);
 
   const rest = useCallback(() => {
-    layerRef.current?.style.setProperty('--stick-radius', `${radius()}px`);
+    layerRef.current?.style.setProperty('--stick-radius', `${measure().radius}px`);
     centre.current = restPoint();
     place(centre.current, 0, 0, false);
-  }, [place, radius, restPoint]);
+  }, [measure, place, restPoint]);
 
   // Park the stick at its resting corner, and again whenever the screen changes.
   // A phone's toolbar sliding away fires resize mid-drag; the stick must not
@@ -98,34 +112,43 @@ export function TouchControls({
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [rest]);
+  }, [rest, corner]);
 
   // Leaving the screen (pause, crash, rotation) must never leave the ship steering.
   useEffect(() => () => axisRef.current(0, 0), []);
 
   const track = (x: number, y: number): void => {
-    const reading = readStick(x - centre.current.x, y - centre.current.y, radius());
-    onAxis(reading.axisX, reading.axisY);
-    place(centre.current, reading.knobX, reading.knobY, true);
+    const out = dragStick(
+      centre.current,
+      x,
+      y,
+      geometry.current,
+      mode === 'dynamic',
+      reading.current,
+    );
+    onAxis(out.axisX, out.axisY);
+    place(centre.current, out.knobX, out.knobY, true);
   };
 
   const handleDown = (event: PointerEvent<HTMLDivElement>): void => {
-    if (pointerId.current !== null) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    // A thumb that is steering keeps the stick; one that is only resting on the
+    // glass gives it up to a fresh touch.
+    const steering = reading.current.axisX !== 0 || reading.current.axisY !== 0;
+    if (pointerId.current !== null && steering) return;
 
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    const point = { x: event.clientX, y: event.clientY };
-    // A touch on the far side belongs to the other thumb; it never claims the stick.
-    if (!inSteeringZone(point.x, side, width)) return;
+    const x = event.clientX;
+    const y = event.clientY;
+    const { radius, width } = measure();
+    if (!inSteeringZone(x, side, width)) return;
 
-    const r = radius();
     if (mode === 'fixed') {
       const home = restPoint();
-      if (Math.hypot(point.x - home.x, point.y - home.y) > r * FIXED_GRAB_RADII) return;
+      if (Math.hypot(x - home.x, y - home.y) > radius * JOYSTICK.FIXED_GRAB_RADII) return;
       centre.current = home;
     } else {
-      centre.current = spawnCentre(point, r, width, height);
+      centre.current = { x, y };
+      lastSide = x < width / 2 ? 'left' : 'right';
     }
 
     event.preventDefault();
@@ -135,8 +158,11 @@ export function TouchControls({
     } catch {
       // Capture is a nicety; moves still arrive while the finger is over the layer.
     }
-    if (showHint) setShowHint(false);
-    track(point.x, point.y);
+    if (showHint) {
+      hintDone = true;
+      setShowHint(false);
+    }
+    track(x, y);
   };
 
   const handleMove = (event: PointerEvent<HTMLDivElement>): void => {
@@ -148,12 +174,24 @@ export function TouchControls({
   const handleUp = (event: PointerEvent<HTMLDivElement>): void => {
     if (event.pointerId !== pointerId.current) return;
     pointerId.current = null;
+    reading.current.axisX = 0;
+    reading.current.axisY = 0;
     onAxis(0, 0);
-    rest();
+    if (side === 'either' && restSide !== lastSide) {
+      // The effect above parks the stick once its corner has moved.
+      place(centre.current, 0, 0, false);
+      setRestSide(lastSide);
+    } else {
+      rest();
+    }
   };
 
   const hint =
-    mode === 'dynamic' ? `Touch the ${side} side to steer` : 'Drag the stick to steer';
+    mode === 'fixed'
+      ? 'Drag the stick to steer'
+      : side === 'either'
+        ? 'Drag anywhere to steer'
+        : `Drag on the ${side} to steer`;
 
   return (
     <div
@@ -167,7 +205,7 @@ export function TouchControls({
       onContextMenu={(event) => event.preventDefault()}
       aria-hidden="true"
     >
-      <div ref={anchorRef} className={`touch-anchor touch-anchor--${side}`} />
+      <div ref={anchorRef} className={`touch-anchor touch-anchor--${corner}`} />
       <div ref={stickRef} className="stick" data-active="false">
         <div className="stick__base">
           <span className="stick__chevron stick__chevron--up" />
@@ -177,7 +215,7 @@ export function TouchControls({
         </div>
         <div ref={knobRef} className="stick__knob" />
       </div>
-      {showHint && <div className={`touch-hint touch-hint--${side}`}>{hint}</div>}
+      {showHint && <div className={`touch-hint touch-hint--${corner}`}>{hint}</div>}
     </div>
   );
 }

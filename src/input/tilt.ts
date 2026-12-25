@@ -15,6 +15,7 @@
 
 import { TILT } from '../config/TiltConfig';
 import { clamp } from '../utils/MathUtils';
+import { expoCurve } from './response';
 
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
@@ -125,6 +126,17 @@ export interface Neutral {
 }
 
 /**
+ * How much to magnify roll for a grip reclined to `pitch` degrees from flat.
+ * Turned like a wheel by an angle, a phone lowers its edge by about sin(pitch)
+ * of it; tipped sideways, by all of it. People do some of both, so this makes
+ * up for the square root of the loss. 1 when upright.
+ */
+export function gripGain(pitch: number): number {
+  const rise = Math.abs(Math.sin(pitch * DEG));
+  return rise > 0 ? Math.min(1 / Math.sqrt(rise), TILT.GRIP_GAIN_MAX) : TILT.GRIP_GAIN_MAX;
+}
+
+/**
  * Tilt away from neutral, in degrees, as steering directions:
  * +horizontal when the right edge is lowered, +vertical when the top edge is
  * lowered (tipped away from the player). Lower an edge to fly toward it.
@@ -132,6 +144,124 @@ export interface Neutral {
 export function deviationFrom(up: Vec3, neutral: Neutral, out: { x: number; y: number }): void {
   out.x = rollOf(up) - neutral.roll;
   out.y = -wrapDegrees(pitchOf(up) - neutral.pitch);
+}
+
+/** Angle between two unit vectors, in degrees. Accurate for tiny angles. */
+export function angleBetween(a: Vec3, b: Vec3): number {
+  const chord = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  return 2 * Math.asin(Math.min(1, chord / 2)) * RAD;
+}
+
+/** Moves unit vector `v` a fraction `k` of the way to `to`, staying unit length. */
+function blendToward(v: Vec3, to: Vec3, k: number): void {
+  const x = v.x + (to.x - v.x) * k;
+  const y = v.y + (to.y - v.y) * k;
+  const z = v.z + (to.z - v.z) * k;
+  const length = Math.hypot(x, y, z);
+  if (!(length > 1e-6)) return; // Opposite poses: keep the old direction.
+  v.x = x / length;
+  v.y = y / length;
+  v.z = z / length;
+}
+
+/** Fraction a first-order low-pass at `cutoff` Hz covers in `dt` seconds. */
+function lowPassShare(cutoff: number, dt: number): number {
+  return 1 - Math.exp(-2 * Math.PI * cutoff * dt);
+}
+
+/**
+ * The One Euro filter (Casiez et al., CHI 2012) on the "up" direction. A fixed
+ * low-pass has to choose between a jittery line and a laggy dodge. This one
+ * raises its cutoff with the speed of the movement, so it is smooth when the
+ * hand is still and immediate when it is not. Filtering the direction rather
+ * than angles means there is no wrap-around to get wrong.
+ */
+export class PoseFilter {
+  readonly up = vec3();
+  private readonly last = vec3();
+  private speed = 0;
+  private primed = false;
+
+  reset(): void {
+    this.primed = false;
+    this.speed = 0;
+  }
+
+  /** Feeds a reading taken `dt` seconds after the previous one. */
+  add(raw: Vec3, dt: number): void {
+    if (!this.primed || !(dt <= TILT.FILTER_MAX_GAP)) {
+      this.primed = true;
+      this.speed = 0;
+      copy(raw, this.up);
+      copy(raw, this.last);
+      return;
+    }
+    // Two readings delivered together still carry about a frame of motion.
+    const step = Math.max(dt, 1 / 240);
+    const speed = angleBetween(raw, this.last) / step;
+    copy(raw, this.last);
+    this.speed += (speed - this.speed) * lowPassShare(TILT.FILTER_SPEED_CUTOFF, step);
+    const cutoff = TILT.FILTER_MIN_CUTOFF + TILT.FILTER_CUTOFF_PER_SPEED * this.speed;
+    blendToward(this.up, raw, lowPassShare(cutoff, step));
+  }
+}
+
+/**
+ * Follows how the device is being held right now: a short running average of
+ * the pose and of how far it wanders. Lets a run start from the current grip
+ * with no countdown.
+ */
+export class HeldPose {
+  readonly up = vec3();
+  private variance = 0;
+  private age = 0;
+
+  reset(): void {
+    this.age = 0;
+    this.variance = 0;
+  }
+
+  add(up: Vec3, dt: number): void {
+    if (this.age === 0 || !(dt <= TILT.HOLD_MAX_GAP)) {
+      copy(up, this.up);
+      this.variance = 0;
+      this.age = 1e-6;
+      return;
+    }
+    const step = Math.max(dt, 0);
+    this.age += step;
+    const k = 1 - Math.exp(-step / TILT.HOLD_TAU);
+    const off = angleBetween(up, this.up);
+    this.variance += (off * off - this.variance) * k;
+    blendToward(this.up, up, k);
+  }
+
+  /** Root-mean-square wander of the recent pose, in degrees. */
+  get spread(): number {
+    return Math.sqrt(this.variance);
+  }
+
+  /** Enough of the pose has been seen, and it was held still enough to trust. */
+  get steady(): boolean {
+    return this.age >= TILT.HOLD_MIN_SECONDS && this.spread <= TILT.HOLD_MAX_SPREAD;
+  }
+}
+
+function copy(from: Vec3, to: Vec3): void {
+  to.x = from.x;
+  to.y = from.y;
+  to.z = from.z;
+}
+
+/**
+ * How far neutral should creep toward the held pose this step, in degrees,
+ * given how far off it is. Fades to nothing at CENTRE_BAND, so a deliberate
+ * tilt is never mistaken for a sagging grip.
+ */
+export function centringShift(deviation: number, dt: number, tau: number): number {
+  const trust = 1 - Math.abs(deviation) / TILT.CENTRE_BAND;
+  if (!(trust > 0) || !(dt > 0)) return 0;
+  return deviation * trust * (1 - Math.exp(-dt / tau));
 }
 
 /** The player-tunable part of the response. */
@@ -154,15 +284,13 @@ export const DEFAULT_TUNING: Readonly<TiltTuning> = Object.freeze({
  *
  * Inside the dead zone the output is exactly zero. Past it the magnitude is
  * rescaled from zero, so leaving the dead zone never produces a jump, and it
- * reaches 1 at MAX_TILT / sensitivity. The power curve then keeps small tilts
- * precise and saves full speed for a deliberate lean.
+ * reaches 1 at maxTilt / sensitivity.
  */
 export function shapeAxis(
   degrees: number,
   deadZone: number,
   sensitivity: number,
-  exponent: number = TILT.RESPONSE_EXPONENT,
-  maxTilt: number = TILT.MAX_TILT,
+  maxTilt: number = TILT.MAX_ROLL,
 ): number {
   const magnitude = Math.abs(degrees);
   const zone = clamp(Number.isFinite(deadZone) ? deadZone : 0, 0, maxTilt);
@@ -174,14 +302,13 @@ export function shapeAxis(
     TILT.SENSITIVITY_MAX,
   );
   const span = Math.max(maxTilt / gain - zone, TILT.MIN_RESPONSE_SPAN);
-  const normalised = Math.min((magnitude - zone) / span, 1);
-  const shaped = Math.pow(normalised, exponent);
+  const shaped = expoCurve((magnitude - zone) / span, TILT.EXPO);
   return degrees < 0 ? -shaped : shaped;
 }
 
 /**
- * The full per-reading transform, from a screen-frame up vector to the target
- * steering axis in [-1, 1]. Smoothing happens later, in the game loop.
+ * The full transform from a screen-frame up vector to the target steering axis
+ * in [-1, 1]. `deviation` receives the raw tilt from neutral in degrees.
  */
 export function steeringFromUp(
   up: Vec3,
@@ -191,8 +318,21 @@ export function steeringFromUp(
   out: { x: number; y: number },
 ): void {
   deviationFrom(up, neutral, deviation);
-  const x = shapeAxis(deviation.x, tuning.deadZone, tuning.sensitivity);
-  const y = shapeAxis(deviation.y, tuning.deadZone, tuning.sensitivity);
+  const roll = deviation.x * gripGain(neutral.pitch);
+  const pitch = deviation.y;
+  const cross = TILT.CROSS_AXIS_DEAD_ZONE;
+  const x = shapeAxis(
+    roll,
+    tuning.deadZone + cross * Math.abs(pitch),
+    tuning.sensitivity,
+    TILT.MAX_ROLL,
+  );
+  const y = shapeAxis(
+    pitch,
+    tuning.deadZone + cross * Math.abs(roll),
+    tuning.sensitivity,
+    TILT.MAX_PITCH,
+  );
   out.x = tuning.invertX ? -x : x;
   out.y = tuning.invertY ? -y : y;
 }

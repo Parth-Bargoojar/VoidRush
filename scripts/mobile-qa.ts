@@ -11,6 +11,9 @@
  * orientation remapping, sensor-loss handling and fallbacks all work in a real
  * browser against the shipped bundle. What it cannot prove: how real sensors
  * on a real iPhone, iPad or Android device feel. That still needs hands.
+ *
+ * Runs every scenario by default. Name some to run only those, e.g.
+ * `tsx scripts/mobile-qa.ts joystick android`; several can run side by side.
  */
 
 import { mkdir, rm } from 'node:fs/promises';
@@ -34,6 +37,17 @@ const QA_SETTINGS = {
   // AUTO steers with the joystick on phones; this pass is about tilt.
   controlMode: 'tilt',
 };
+
+/** What a new player has, apart from graphics: every control at its default. */
+const { controlMode: _tiltOnly, ...NEW_PLAYER } = QA_SETTINGS;
+void _tiltOnly;
+
+const SCENARIOS = ['joystick', 'ios', 'denied', 'no-sensor', 'android', 'portrait'] as const;
+type Scenario = (typeof SCENARIOS)[number];
+const requested = process.argv.slice(2);
+const unknown = requested.filter((name) => !(SCENARIOS as readonly string[]).includes(name));
+if (unknown.length > 0) throw new Error(`Unknown scenario: ${unknown.join(', ')}`);
+const wants = (name: Scenario): boolean => requested.length === 0 || requested.includes(name);
 
 const failures: string[] = [];
 const consoleErrors: string[] = [];
@@ -86,6 +100,17 @@ const stateIs = (state: string): string =>
 function harnessScript(mode: 'granted' | 'denied' | 'none'): string {
   return `(() => {
     window.__qaPermissionCalls = 0;
+    // Calibration is over in about a second, so record it rather than race it.
+    window.__qaOverlay = { opened: 0, text: '', counted: false };
+    var overlayUp = false;
+    new MutationObserver(function () {
+      var overlay = document.querySelector('.calibrate');
+      if (overlay && !overlayUp) window.__qaOverlay.opened += 1;
+      overlayUp = !!overlay;
+      if (!overlay) return;
+      window.__qaOverlay.text = overlay.innerText;
+      if (overlay.querySelector('.calibrate__count')) window.__qaOverlay.counted = true;
+    }).observe(document, { childList: true, subtree: true });
     ${
       mode === 'none'
         ? ''
@@ -130,6 +155,7 @@ async function newPhone(
   browser: Browser,
   mode: 'granted' | 'denied' | 'none',
   viewport = LANDSCAPE,
+  settings: object = QA_SETTINGS,
 ): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
     viewport,
@@ -138,7 +164,7 @@ async function newPhone(
     deviceScaleFactor: 1,
   });
   await context.addInitScript(
-    `localStorage.setItem('voidrush-settings', ${JSON.stringify(JSON.stringify(QA_SETTINGS))})`,
+    `localStorage.setItem('voidrush-settings', ${JSON.stringify(JSON.stringify(settings))})`,
   );
   await context.addInitScript(harnessScript(mode));
   const page = await context.newPage();
@@ -163,25 +189,198 @@ async function lean(page: Page, roll: number, pitch: number, ms: number): Promis
   };
 }
 
+interface Finger {
+  id: number;
+  x: number;
+  y: number;
+}
+
+/** Real multi-touch through the browser's own input pipeline. */
+async function fingers(page: Page): Promise<{
+  down: (finger: Finger) => Promise<void>;
+  move: (finger: Finger) => Promise<void>;
+  up: (id: number) => Promise<void>;
+}> {
+  const cdp = await page.context().newCDPSession(page);
+  const held = new Map<number, Finger>();
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd'): Promise<unknown> =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...held.values()] });
+  return {
+    down: async (finger) => {
+      held.set(finger.id, finger);
+      await send('touchStart');
+    },
+    move: async (finger) => {
+      held.set(finger.id, finger);
+      await send('touchMove');
+    },
+    up: async (id) => {
+      held.delete(id);
+      await send('touchEnd');
+    },
+  };
+}
+
+/**
+ * Starts a fresh run, so a check always has the empty stretch before the first
+ * obstacle to itself instead of racing a crash.
+ */
+async function freshRun(page: Page): Promise<void> {
+  if ((await diag(page)).state === 'PLAYING') {
+    // May vanish as we reach for it, if the run ends just then.
+    await page.getByRole('button', { name: /pause the run/i }).tap({ timeout: 3000 }).catch(() => undefined);
+  }
+  await waitFor(page, `['PAUSED', 'GAME_OVER'].includes(window.voidrushDiagnostics().state)`, 10_000);
+  await page.getByRole('button', { name: /restart/i }).first().tap();
+  await waitFor(page, stateIs('PLAYING'), 30_000);
+}
+
+/** Turns the phone. A window cannot be resized while fullscreen, so leave it first. */
+async function turn(page: Page, viewport: typeof LANDSCAPE): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    await page.evaluate(`document.fullscreenElement && document.exitFullscreen()`);
+    try {
+      await page.setViewportSize(viewport);
+      return;
+    } catch (error) {
+      // The window itself can lag behind the page in entering or leaving it.
+      if (attempt >= 20) throw error;
+      await page.waitForTimeout(250);
+    }
+  }
+}
+
+async function moved(page: Page, ms: number): Promise<{ dx: number; dy: number }> {
+  const before = await diag(page);
+  await page.waitForTimeout(ms);
+  const after = await diag(page);
+  return {
+    dx: Number(after.playerX) - Number(before.playerX),
+    dy: Number(after.playerY) - Number(before.playerY),
+  };
+}
+
 async function main(): Promise<void> {
-  await rm(OUT_DIR, { recursive: true, force: true });
+  // A partial run may have others beside it: leave their screenshots alone.
+  if (requested.length === 0) await rm(OUT_DIR, { recursive: true, force: true });
   await mkdir(OUT_DIR, { recursive: true });
   console.info('VOIDRUSH mobile / tilt verification (emulated touch device, synthetic sensor)\n');
 
   let server: PreviewServer | null = null;
   let browser: Browser | null = null;
   try {
-    server = await preview({ preview: { port: 4174, strictPort: true, open: false }, logLevel: 'error' });
+    // Partial runs take any free port away from the other suites' fixed ones.
+    const whole = requested.length === 0;
+    server = await preview({
+      preview: { port: whole ? 4174 : 4180, strictPort: whole, open: false },
+      logLevel: 'error',
+    });
     const base = server.resolvedUrls?.local[0] ?? 'http://localhost:4174/';
     const url = `${base}${base.endsWith('/') ? '' : '/'}?qa=1&seed=424242`;
     browser = await chromium.launch({
       args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
     });
 
+    /* ---- A new player, on the joystick -------------------------------- */
+    if (wants('joystick')) {
+      step = 'joystick';
+      console.info('  [new player, default settings, joystick]');
+      const { context, page } = await newPhone(browser, 'granted', LANDSCAPE, NEW_PLAYER);
+      await page.goto(url);
+      await waitFor(page, stateIs('MENU'));
+      const hint = await page.locator('.menu__hint').innerText();
+      check(/drag anywhere to steer/i.test(hint), `menu says how to steer ("${hint.trim()}")`);
+      await page.getByRole('button', { name: /^play$/i }).tap();
+      check(await waitFor(page, stateIs('PLAYING'), 30_000), 'Play goes straight into the run');
+      check(
+        (await page.evaluate<number>('window.__qaPermissionCalls')) === 0,
+        'no motion prompt for a joystick player',
+      );
+      check((await page.locator('.touch-hint').count()) === 1, 'first run shows the steering hint');
+      const touch = await fingers(page);
+
+      // Low corner, where the old stick was nudged away and steered by itself.
+      await touch.down({ id: 1, x: 40, y: 345 });
+      const still = await moved(page, 500);
+      check(
+        Math.hypot(still.dx, still.dy) < 0.01,
+        `a thumb landing by the edge does not steer (moved ${Math.hypot(still.dx, still.dy).toFixed(3)})`,
+      );
+      await touch.move({ id: 1, x: 90, y: 345 });
+      const right = await moved(page, 500);
+      check(right.dx > 0.5 && Math.abs(right.dy) < 0.05, `dragging right steers right (dx ${right.dx.toFixed(2)})`);
+      await shoot(page, '10-joystick');
+      await touch.up(1);
+      await page.waitForTimeout(600);
+      const released = await moved(page, 300);
+      check(Math.abs(released.dx) < 0.05, 'letting go stops the ship');
+      check((await page.locator('.touch-hint').count()) === 0, 'the hint is gone once steered');
+
+      await freshRun(page);
+      await touch.down({ id: 1, x: 600, y: 200 });
+      await touch.move({ id: 1, x: 600, y: 150 });
+      const up = await moved(page, 500);
+      check(up.dy > 0.5, `the right thumb steers too: up climbs (dy ${up.dy.toFixed(2)})`);
+      await touch.up(1);
+
+      await freshRun(page);
+      await touch.down({ id: 1, x: 300, y: 200 });
+      await touch.move({ id: 1, x: 420, y: 200 });
+      await touch.move({ id: 1, x: 330, y: 200 });
+      await page.waitForTimeout(250); // Let the ship shed its rightward speed.
+      const back = await moved(page, 500);
+      check(back.dx < -0.3, `a thumb 120 px out reverses after 90 px back (dx ${back.dx.toFixed(2)})`);
+      await touch.down({ id: 2, x: 650, y: 200 });
+      await touch.move({ id: 2, x: 700, y: 200 });
+      const kept = await moved(page, 300);
+      check(kept.dx <= 0.05, 'a second finger does not take over from a steering thumb');
+      await touch.up(2);
+      await touch.up(1);
+
+      await freshRun(page);
+      await touch.down({ id: 1, x: 100, y: 250 });
+      await touch.down({ id: 2, x: 600, y: 200 });
+      await touch.move({ id: 2, x: 650, y: 200 });
+      const handover = await moved(page, 500);
+      check(handover.dx > 0.5, `a resting thumb gives way to one that steers (dx ${handover.dx.toFixed(2)})`);
+      await touch.up(1);
+      await touch.up(2);
+
+      step = 'joystick-settings';
+      await freshRun(page);
+      await page.getByRole('button', { name: /pause the run/i }).tap();
+      await waitFor(page, stateIs('PAUSED'), 10_000);
+      await page.getByRole('button', { name: /^settings$/i }).tap();
+      await page.getByRole('tab', { name: /controls/i }).tap();
+      const panel = (await page.locator('.tab-panel').innerText()).toLowerCase();
+      for (const label of ['joystick sensitivity', 'joystick size', 'either thumb']) {
+        check(panel.includes(label), `Controls tab has "${label}"`);
+      }
+      await shoot(page, '11-joystick-settings');
+
+      // Choosing Tilt is a tap, so the prompt and the live preview come at once.
+      await page.evaluate(`window.__qaPose(0, 45)`);
+      await page.evaluate(`window.__qaSensor(true)`);
+      await page.getByRole('button', { name: /^tilt$/i }).tap();
+      check(await waitFor(page, `window.__qaPermissionCalls === 1`, 5_000), 'choosing Tilt asks for motion access');
+      check(await waitFor(page, `window.voidrushDiagnostics().tiltCalibrated === 1`, 10_000), 'tilt centres itself');
+      const dot = page.locator('.tilt-meter__travel');
+      check((await dot.getAttribute('data-moving')) === 'false', 'preview dot rests at centre');
+      await page.evaluate(`window.__qaPose(12, 45)`);
+      check(
+        await waitFor(page, `document.querySelector('.tilt-meter__travel').dataset.moving === 'true'`, 5_000),
+        'preview dot follows the device',
+      );
+      await page.waitForTimeout(300);
+      await dot.scrollIntoViewIfNeeded();
+      await shoot(page, '12-tilt-preview');
+      await context.close();
+    }
+
     /* ---- iOS-style: permission granted -------------------------------- */
-    step = 'ios-granted';
-    console.info('  [iOS-style permission, granted]');
-    {
+    if (wants('ios')) {
+      step = 'ios-granted';
+      console.info('  [iOS-style permission, granted]');
       const { context, page } = await newPhone(browser, 'granted');
       await page.goto(url);
       check(await waitFor(page, stateIs('MENU')), 'boots to the main menu');
@@ -203,12 +402,12 @@ async function main(): Promise<void> {
         (await page.evaluate<number>('window.__qaPermissionCalls')) === 1,
         'PLAY requests motion permission exactly once',
       );
-      check(await waitFor(page, `!!document.querySelector('.calibrate')`, 10_000), 'calibration overlay opens');
-      const overlay = await page.locator('.calibrate').innerText();
-      check(/calibrate tilt/i.test(overlay), 'overlay titled CALIBRATE TILT');
-      check(/normal playing position/i.test(overlay), 'overlay explains the neutral position');
+      check(await waitFor(page, `window.__qaOverlay.opened === 1`, 10_000), 'calibration overlay opens');
       await shoot(page, '02-calibrating');
-      check(await waitFor(page, `!!document.querySelector('.calibrate__count')`, 20_000), 'countdown shown');
+      const overlay = await page.evaluate<string>('window.__qaOverlay.text');
+      check(/calibrate tilt/i.test(overlay), 'overlay titled CALIBRATE TILT');
+      check(/the way you like to play/i.test(overlay), 'overlay explains the neutral position');
+      check(await waitFor(page, `window.__qaOverlay.counted`, 20_000), 'countdown shown');
       check(await waitFor(page, stateIs('PLAYING'), 30_000), 'run starts after READY');
       d = await diag(page);
       check(d.tiltCalibrated === 1, 'tilt is calibrated');
@@ -216,13 +415,20 @@ async function main(): Promise<void> {
       check((await page.locator('.touch-layer').count()) === 0, 'no joystick while tilt steers');
       check((await page.getByRole('button', { name: /pause the run/i }).count()) === 1, 'touch pause button present');
 
+      const wheel = await lean(page, 10, 45, 500);
+      check(
+        wheel.dx > 0.5 && Math.abs(wheel.dy) < 0.05,
+        `a gentle 10° turn already moves, level (dx ${wheel.dx.toFixed(2)}, dy ${wheel.dy.toFixed(2)})`,
+      );
       const right = await lean(page, 15, 45, 1500);
       check(right.dx > 0.5, `tilting right moves right (dx ${right.dx.toFixed(2)})`);
+      await freshRun(page);
       const left = await lean(page, -15, 45, 1500);
       check(left.dx < -0.5, `tilting left moves left (dx ${left.dx.toFixed(2)})`);
-      const up = await lean(page, 0, 33, 1500);
+      await freshRun(page);
+      const up = await lean(page, 0, 33, 1000);
       check(up.dy > 0.5, `tipping the top edge away climbs (dy ${up.dy.toFixed(2)})`);
-      const down = await lean(page, 0, 57, 1500);
+      const down = await lean(page, 0, 57, 1000);
       check(down.dy < -0.5, `pulling the top edge back dives (dy ${down.dy.toFixed(2)})`);
       await shoot(page, '03-tilt-flight');
 
@@ -241,7 +447,7 @@ async function main(): Promise<void> {
       );
       await shoot(page, '04-paused-tilt');
       await page.getByRole('button', { name: /recalibrate tilt/i }).tap();
-      check(await waitFor(page, `!!document.querySelector('.calibrate')`, 10_000), 'recalibration opens from pause');
+      check(await waitFor(page, `window.__qaOverlay.opened === 2`, 10_000), 'recalibration opens from pause');
       check(
         await waitFor(page, `!document.querySelector('.calibrate') && !!document.querySelector('.modal--pause')`, 30_000),
         'recalibration returns to the pause menu',
@@ -258,7 +464,7 @@ async function main(): Promise<void> {
       check(/screen rotated/i.test(note), 'pause menu explains the rotation');
       await page.evaluate(`window.__qaPose(0, 45)`);
       await page.getByRole('button', { name: /^resume$/i }).tap();
-      check(await waitFor(page, `!!document.querySelector('.calibrate')`, 10_000), 'resume recalibrates first');
+      check(await waitFor(page, `window.__qaOverlay.opened === 3`, 10_000), 'resume recalibrates first');
       check(await waitFor(page, stateIs('PLAYING'), 30_000), 'then resumes');
       let rotated = await lean(page, 15, 45, 1500);
       // This run is several seconds old and nobody is dodging, so it may end on
@@ -272,12 +478,8 @@ async function main(): Promise<void> {
       }
       check(rotated.dx > 0.5, `landscape-right mapping steers right (dx ${rotated.dx.toFixed(2)})`);
 
-      if ((await diag(page)).state === 'GAME_OVER') {
-        await page.getByRole('button', { name: /restart/i }).first().tap();
-        await waitFor(page, stateIs('PLAYING'), 30_000);
-      }
-
       step = 'ios-sensor-loss';
+      await freshRun(page);
       await page.evaluate(`window.__qaSensor(false)`);
       check(await waitFor(page, stateIs('PAUSED'), 15_000), 'sensor loss pauses the run');
       d = await diag(page);
@@ -320,15 +522,15 @@ async function main(): Promise<void> {
       ) as Record<string, unknown>;
       check(stored.tiltInvertY === true, 'Invert vertical persists');
       check(stored.controlMode === 'tilt', 'Control mode persists');
-      check(stored.version === 2, 'settings saved with schema version 2');
+      check(stored.version === 3, 'settings saved with schema version 3');
       await shoot(page, '06-settings-controls');
       await context.close();
     }
 
     /* ---- iOS-style: permission denied --------------------------------- */
-    step = 'ios-denied';
-    console.info('  [iOS-style permission, denied]');
-    {
+    if (wants('denied')) {
+      step = 'ios-denied';
+      console.info('  [iOS-style permission, denied]');
       const { context, page } = await newPhone(browser, 'denied');
       await page.goto(url);
       await waitFor(page, stateIs('MENU'));
@@ -348,9 +550,9 @@ async function main(): Promise<void> {
     }
 
     /* ---- Android-style: no permission API, no sensor ------------------ */
-    step = 'no-sensor';
-    console.info('  [no permission API, no sensor behind it]');
-    {
+    if (wants('no-sensor')) {
+      step = 'no-sensor';
+      console.info('  [no permission API, no sensor behind it]');
       const { context, page } = await newPhone(browser, 'none');
       await page.goto(url);
       await waitFor(page, stateIs('MENU'));
@@ -361,15 +563,15 @@ async function main(): Promise<void> {
       const d = await diag(page);
       check(d.control === 'keyboard', 'control falls back');
       const hint = await page.locator('.menu__hint').innerText();
-      check(/drag on the left/i.test(hint), 'menu hint switches to the joystick');
+      check(/drag anywhere/i.test(hint), 'menu hint switches to the joystick');
       check(/no tilt sensor/i.test(hint), 'menu explains why');
       await context.close();
     }
 
     /* ---- Android-style: sensor present, no permission needed ---------- */
-    step = 'android';
-    console.info('  [no permission API, sensor present]');
-    {
+    if (wants('android')) {
+      step = 'android';
+      console.info('  [no permission API, sensor present]');
       const { context, page } = await newPhone(browser, 'none');
       await page.goto(url);
       await page.evaluate(`window.__qaPose(0, 45)`);
@@ -383,13 +585,30 @@ async function main(): Promise<void> {
       check(await waitFor(page, stateIs('PLAYING'), 30_000), 'calibrates and starts');
       const right = await lean(page, 15, 45, 1500);
       check(right.dx > 0.5, `tilt steers (dx ${right.dx.toFixed(2)})`);
+
+      // A new run in a new posture: no countdown, no drift.
+      await page.evaluate(`window.__qaPose(4, 70)`);
+      await page.waitForTimeout(800);
+      const calibrations = await page.evaluate<number>('window.__qaOverlay.opened');
+      await freshRun(page);
+      const again = await diag(page);
+      check(again.state === 'PLAYING', `restarts in a new posture (${again.state}, ${again.tiltStatus})`);
+      check(
+        (await page.evaluate<number>('window.__qaOverlay.opened')) === calibrations,
+        'with no calibration screen',
+      );
+      const level = await moved(page, 700);
+      check(
+        Math.hypot(level.dx, level.dy) < 0.05,
+        `the new posture is straight ahead (moved ${Math.hypot(level.dx, level.dy).toFixed(3)})`,
+      );
       await context.close();
     }
 
     /* ---- Portrait: does not play --------------------------------------- */
-    step = 'portrait';
-    console.info('  [portrait]');
-    {
+    if (wants('portrait')) {
+      step = 'portrait';
+      console.info('  [portrait]');
       const { context, page } = await newPhone(browser, 'granted', PORTRAIT);
       await page.addInitScript(
         `localStorage.setItem('voidrush-settings', ${JSON.stringify(JSON.stringify({ ...QA_SETTINGS, controlMode: 'auto' }))})`,
@@ -408,7 +627,7 @@ async function main(): Promise<void> {
       await play.tap();
       check(await waitFor(page, stateIs('PLAYING'), 30_000), 'landscape plays');
 
-      await page.setViewportSize(PORTRAIT);
+      await turn(page, PORTRAIT);
       check(await waitFor(page, stateIs('PAUSED'), 10_000), 'turning upright mid-run pauses');
       check(/run is paused/i.test(await gate.innerText()), 'rotate screen says the run is paused');
       await page.keyboard.press('Escape');
@@ -416,7 +635,7 @@ async function main(): Promise<void> {
       await page.waitForTimeout(500);
       check((await diag(page)).state === 'PAUSED', 'no key resumes in portrait');
 
-      await page.setViewportSize(LANDSCAPE);
+      await turn(page, LANDSCAPE);
       await page.getByRole('button', { name: /^resume$/i }).tap();
       check(await waitFor(page, stateIs('PLAYING'), 10_000), 'turning back offers Resume, and it works');
       await context.close();

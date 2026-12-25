@@ -544,6 +544,55 @@ body[data-input='gamepad'] .menu-link:focus {
   gap: var(--space-3);
 }
 
+.tilt-meter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.tilt-meter .field__hint {
+  margin: 0;
+}
+
+.tilt-meter__dial {
+  position: relative;
+  flex-shrink: 0;
+  width: 88px;
+  height: 88px;
+  border: 2px solid var(--color-border-strong);
+  border-radius: 50%;
+  /* Cross-hairs through the centre. */
+  background:
+    linear-gradient(var(--color-border-strong), var(--color-border-strong)) center / 1px 100% no-repeat,
+    linear-gradient(var(--color-border-strong), var(--color-border-strong)) center / 100% 1px no-repeat;
+}
+
+/* Half the free travel wide, so moving it by 100% carries the dot to the rim. */
+.tilt-meter__travel {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 33px;
+  height: 33px;
+  margin: -16.5px 0 0 -16.5px;
+}
+
+.tilt-meter__dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 50%;
+  background: var(--color-white);
+}
+
+.tilt-meter__travel[data-moving='true'] .tilt-meter__dot {
+  background: var(--color-info);
+}
+
 @keyframes rise-in {
   from {
     opacity: 0;

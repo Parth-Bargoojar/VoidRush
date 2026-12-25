@@ -151,7 +151,7 @@ export function CalibrationOverlay({
               <Smartphone size={56} strokeWidth={1.5} />
             </div>
             <p className="calibrate__body" id="calibrate-body">
-              Hold your device in your normal playing position.
+              Hold your device the way you like to play. That becomes straight ahead.
             </p>
             <div className="calibrate__stage" aria-live="assertive" aria-atomic="true">
               {phase.kind === 'settle' && (

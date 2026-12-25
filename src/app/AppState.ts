@@ -504,6 +504,7 @@ export class VoidrushApp {
     this.renderer?.clearObstacles();
     this.game.setSensitivity(this.settings.movementSensitivity);
     this.game.startRun(this.runSeed);
+    this.recentreTilt();
     this.input?.clear();
     this.transition(this.machine.state === 'MENU' ? 'PLAY' : 'RESTART');
 
@@ -575,6 +576,7 @@ export class VoidrushApp {
     this.gesture();
     if (this.playBlocked || this.machine.state !== 'PAUSED') return;
     this.audio.setDucked(false);
+    this.recentreTilt();
     this.input?.clear();
     this.transition('RESUME');
   }
@@ -719,6 +721,21 @@ export class VoidrushApp {
   /** True when tilt will steer but has no neutral pose yet. */
   get needsCalibration(): boolean {
     return this.control.active === 'tilt' && !this.tilt.calibrated;
+  }
+
+  /**
+   * Takes the current grip as neutral, where tilt steers and the device is
+   * held still enough. Every start and resume does this, so a player who shifts
+   * in their seat between runs never has to recalibrate.
+   */
+  recentreTilt(): boolean {
+    return this.control.active === 'tilt' && this.tilt.recentre();
+  }
+
+  /** Live tilt steering for the Settings preview. Writes into `out`. */
+  readTiltAim(out: { x: number; y: number }): void {
+    out.x = this.tilt.aimX;
+    out.y = this.tilt.aimY;
   }
 
   beginCalibration(): void {

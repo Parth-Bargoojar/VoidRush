@@ -295,13 +295,15 @@ export interface Settings {
   touchControls: TouchControlsMode;
   /** DYNAMIC places the stick under the thumb; FIXED keeps it in a corner. */
   joystickMode: JoystickMode;
-  /** Which corner the stick rests in. */
+  /** Which half of the screen steers. EITHER takes a thumb anywhere. */
   joystickSide: JoystickSide;
   /** Scales the stick's radius, 0.75 to 1.35. */
   joystickSize: number;
+  /** Divides the thumb travel needed for full speed, 0.5 to 2. */
+  joystickSensitivity: number;
   /** Short vibrations on near misses and impacts, where the device supports it. */
   haptics: boolean;
-  /** AUTO uses tilt on phones and tablets that support it, the keyboard elsewhere. */
+  /** AUTO uses the joystick on phones and tablets, the keyboard elsewhere. */
   controlMode: ControlMode;
   /** Divides the tilt needed for full deflection, 0.5 to 2. */
   tiltSensitivity: number;
@@ -346,7 +348,7 @@ export interface ControlInfo {
   touchPrimary: boolean;
 }
 export type JoystickMode = 'dynamic' | 'fixed';
-export type JoystickSide = 'left' | 'right';
+export type JoystickSide = 'either' | 'left' | 'right';
 
 /** Persisted under `voidrush-stats`. Schema fixed by the TRD. */
 export interface PersistedStats {

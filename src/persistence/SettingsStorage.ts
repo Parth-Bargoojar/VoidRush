@@ -12,6 +12,7 @@
  */
 
 import { CAMERA, MOVEMENT } from '../config/GameConfig';
+import { JOYSTICK } from '../config/JoystickConfig';
 import { TILT } from '../config/TiltConfig';
 import { clamp } from '../utils/MathUtils';
 import type {
@@ -28,18 +29,26 @@ export const SETTINGS_KEY = 'voidrush-settings';
 
 export const QUALITY_LEVELS: readonly QualityLevel[] = ['low', 'medium', 'high', 'ultra'];
 export const TOUCH_CONTROL_MODES: readonly TouchControlsMode[] = ['auto', 'on', 'off'];
-// A saved 'floating' (a retired stick that slid after the thumb) reads as the default.
+// A saved 'floating' (an earlier name for the dynamic stick) reads as the default.
 export const JOYSTICK_MODES: readonly JoystickMode[] = ['dynamic', 'fixed'];
-export const JOYSTICK_SIDES: readonly JoystickSide[] = ['left', 'right'];
-export const JOYSTICK_SIZE_MIN = 0.75;
-export const JOYSTICK_SIZE_MAX = 1.35;
+export const JOYSTICK_SIDES: readonly JoystickSide[] = ['either', 'left', 'right'];
 export const CONTROL_MODES: readonly ControlMode[] = ['auto', 'keyboard', 'tilt'];
 
 /**
  * 1: everything up to the touch joystick (no `version` field).
  * 2: adds the control mode and tilt settings.
+ * 3: retuned joystick and tilt, joystick sensitivity, steering with either hand.
  */
-export const SETTINGS_VERSION = 2;
+export const SETTINGS_VERSION = 3;
+
+/** What version 2 shipped, to tell an untouched default from a choice. */
+const V2 = Object.freeze({
+  tiltSensitivity: 1,
+  tiltDeadZone: 2,
+  joystickSide: 'left',
+  /** Degrees of tilt for full speed at sensitivity 1. */
+  maxTilt: 22,
+});
 
 /** High is the default quality level. */
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
@@ -56,8 +65,9 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   visualIntensity: 1,
   touchControls: 'auto' as TouchControlsMode,
   joystickMode: 'dynamic' as JoystickMode,
-  joystickSide: 'left' as JoystickSide,
-  joystickSize: 1,
+  joystickSide: 'either' as JoystickSide,
+  joystickSize: JOYSTICK.SIZE_DEFAULT,
+  joystickSensitivity: JOYSTICK.SENSITIVITY_DEFAULT,
   haptics: true,
   controlMode: 'auto' as ControlMode,
   tiltSensitivity: TILT.SENSITIVITY_DEFAULT,
@@ -78,6 +88,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * v1 → v2: a player who had forced the on-screen joystick on had chosen touch
  * steering on purpose, so they keep it rather than being switched to tilt by
  * the new AUTO default. Every other v1 player gets AUTO.
+ *
+ * v2 → v3: every save stores every field, so a player who never opened Settings
+ * still has the old defaults written down. Values equal to an old default are
+ * dropped, which gives them the new one. A tilt sensitivity somebody chose is
+ * converted so full speed still takes the same lean; other choices are kept.
  */
 export function migrateSettings(raw: unknown): unknown {
   if (!isRecord(raw)) return raw;
@@ -89,6 +104,16 @@ export function migrateSettings(raw: unknown): unknown {
     if (!('controlMode' in next)) {
       next.controlMode = next.touchControls === 'on' ? 'keyboard' : 'auto';
     }
+  }
+  if (version < 3) {
+    if (next.tiltSensitivity === V2.tiltSensitivity) delete next.tiltSensitivity;
+    else if (typeof next.tiltSensitivity === 'number') {
+      const converted = (next.tiltSensitivity * TILT.MAX_ROLL) / V2.maxTilt;
+      // Onto the slider's 0.05 steps, so the setting shows what is applied.
+      next.tiltSensitivity = Math.round(converted * 20) / 20;
+    }
+    if (next.tiltDeadZone === V2.tiltDeadZone) delete next.tiltDeadZone;
+    if (next.joystickSide === V2.joystickSide) delete next.joystickSide;
   }
   next.version = SETTINGS_VERSION;
   return next;
@@ -134,8 +159,13 @@ export function normaliseSettings(input: Partial<Settings> | unknown): Settings 
     joystickSide: readEnum(input, 'joystickSide', JOYSTICK_SIDES, DEFAULT_SETTINGS.joystickSide),
     joystickSize: clamp(
       readNumber(input, 'joystickSize', DEFAULT_SETTINGS.joystickSize),
-      JOYSTICK_SIZE_MIN,
-      JOYSTICK_SIZE_MAX,
+      JOYSTICK.SIZE_MIN,
+      JOYSTICK.SIZE_MAX,
+    ),
+    joystickSensitivity: clamp(
+      readNumber(input, 'joystickSensitivity', DEFAULT_SETTINGS.joystickSensitivity),
+      JOYSTICK.SENSITIVITY_MIN,
+      JOYSTICK.SENSITIVITY_MAX,
     ),
     haptics: readBoolean(input, 'haptics', DEFAULT_SETTINGS.haptics),
     controlMode: readEnum(input, 'controlMode', CONTROL_MODES, DEFAULT_SETTINGS.controlMode),

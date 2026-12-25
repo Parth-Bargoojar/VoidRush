@@ -22,7 +22,7 @@ interface MainMenuProps {
   gamepad?: boolean;
   /** A short line about the controls, e.g. why tilt is not in use. */
   controlNote?: string | null;
-  /** The half of the screen the joystick answers on. */
+  /** Where on the screen the joystick answers. */
   side: JoystickSide;
   onPlay: () => void;
   onSettings: () => void;
@@ -127,7 +127,7 @@ export function MainMenu({
               Left stick or D-pad to steer · <kbd>Start</kbd> to pause
             </>
           ) : touch ? (
-            `Drag on the ${side} to steer · Tap ❚❚ to pause`
+            `Drag ${side === 'either' ? 'anywhere' : `on the ${side}`} to steer · Tap ❚❚ to pause`
           ) : (
             <>
               <kbd>W</kbd>

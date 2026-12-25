@@ -19,7 +19,7 @@
 ## ✨ Features
 
 - 🎮 **Intuitive Arcade Controls:** WASD / Arrow key steering with smooth inertial response, positional camera lag, and dynamic turn roll.
-- 📱 **Plays on Phones & Tablets:** Steer by tilting the device, with calibration, dead zone, sensitivity and inversion settings. An analog on-screen joystick is the fallback (and an option), with vibration feedback, a safe-area-aware HUD, and a fullscreen / installable web-app mode. Plays in landscape.
+- 📱 **Plays on Phones & Tablets:** Steer with an analog joystick that appears under either thumb, or by tilting the device. Both are tuned to play well with no setup, tilt centres itself on your grip, and sensitivity, dead zone and inversion are adjustable. With vibration feedback, a safe-area-aware HUD, and a fullscreen / installable web-app mode. Plays in landscape.
 - 🌀 **Breathing Round Tunnel:** A riveted steel hull with ribs, pipes, light rings and machinery that slowly swells and settles like it is breathing. The wall only ever breathes outward, so it never touches the space you fly in (and it holds still if your device asks for reduced motion).
 - 🚧 **12 Distinct Obstacles:**
   - **Static Gate**, **Ring** & **Bullseye:** pick your line and hold it
@@ -71,19 +71,19 @@
 | Hold at your normal angle | Fly straight |
 | Tap the ❚❚ button (top right) | Pause |
 
-Tilt is the default on phones and tablets (**Settings → Controls → Control mode: Auto**). Before the first tilt run the game asks you to hold your device in your normal playing position and counts down *3 · 2 · 1* while it measures that position; that becomes "straight ahead". On iPhone and iPad, Safari asks for motion access when you tap **Play** — nothing is requested on page load. If access is denied or the device has no motion sensor, the on-screen joystick takes over automatically.
+Turn tilt on under **Settings → Controls → Control mode: Tilt**. Before the first tilt run the game asks you to hold your device the way you like to play and takes about a second to measure it; that becomes "straight ahead". After that it centres itself: every start and resume takes your current grip as neutral, and it follows a grip that slowly sags during a run. On iPhone and iPad, Safari asks for motion access when you choose Tilt or tap **Play** — nothing is requested on page load. If access is denied or the device has no motion sensor, the on-screen joystick takes over automatically.
 
-Under **Settings → Controls** you can pick *Auto*, *Keyboard* or *Tilt*, adjust tilt sensitivity and dead zone, invert either axis, and recalibrate (also available from the pause menu). Turning the device between orientations mid-run pauses it; tilt recalibrates when you resume. The neutral position is never saved, because how you hold the device changes between sessions.
+Settings has a live preview dial, so you can feel a change to tilt sensitivity or dead zone before flying with it. You can also invert either axis, and recalibrate by hand (also available from the pause menu). Turning the device between orientations mid-run pauses it; tilt recalibrates when you resume. The neutral position is never saved, because how you hold the device changes between sessions.
 
 ### Touch joystick
 
 | Gesture | Action |
 | --- | --- |
-| Touch & drag anywhere | Steer — the joystick appears under your thumb. Push further to fly faster. |
+| Touch & drag anywhere | Steer — the joystick appears under whichever thumb you use. Push further to fly faster. |
 
 On phones and tablets VOIDRUSH plays in landscape only. Held upright, a *Turn your phone sideways* screen replaces the menu, and a run in progress pauses until the device is turned back. Where the browser allows it (Chrome on Android), a button on that screen switches to landscape in one tap. Tapping **Play** goes fullscreen and locks the screen to landscape where possible, so tilting the phone mid-run cannot flip the view.
 
-The joystick is analog: a half-pushed stick steers at half speed, which makes threading narrow gaps easier on glass. The default *dynamic* stick appears under your thumb wherever you touch on its half of the screen, then holds still while you steer and returns to its corner when you let go. The *fixed* stick stays in its corner. Under **Settings → Controls** you can switch between the two, move the stick to the right hand, resize it, turn vibration on or off, or force the joystick on or off (it shows automatically once you touch the screen, unless tilt is steering).
+The joystick is the default on phones and tablets. It is analog: a half-pushed stick steers at half speed, which makes threading narrow gaps easier on glass. The *dynamic* stick starts centred exactly where your thumb lands, anywhere on the screen, and trails behind a thumb that slides well past its rim so reversing is always quick. The *fixed* stick stays in its corner. Under **Settings → Controls** you can switch between the two, limit steering to the left or right hand, change its sensitivity and size, turn vibration on or off, or force the joystick on or off (it shows automatically once you touch the screen, unless tilt is steering).
 
 ---
 

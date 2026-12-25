@@ -10,13 +10,12 @@
 import { ArrowLeft, Crosshair, Gamepad2, Monitor, RotateCcw, Smartphone, Volume2 } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { CAMERA, MOVEMENT } from '../config/GameConfig';
+import { JOYSTICK } from '../config/JoystickConfig';
 import { TILT } from '../config/TiltConfig';
 import {
   CONTROL_MODES,
   JOYSTICK_MODES,
   JOYSTICK_SIDES,
-  JOYSTICK_SIZE_MAX,
-  JOYSTICK_SIZE_MIN,
   QUALITY_LEVELS,
   TOUCH_CONTROL_MODES,
 } from '../persistence/SettingsStorage';
@@ -24,6 +23,7 @@ import type { ControlInfo, Settings, TiltStatus } from '../types';
 import type { GamepadInfo } from '../app/AppState';
 import { hapticsSupported } from './device';
 import { Modal } from './Modal';
+import { TiltMeter } from './TiltMeter';
 
 interface SettingsMenuProps {
   settings: Settings;
@@ -37,6 +37,10 @@ interface SettingsMenuProps {
   /** Asks for motion access (iOS) or retries a silent sensor. A user gesture. */
   onEnableTilt: () => void;
   onRecalibrate: () => void;
+  /** Live tilt steering, for the preview dial. */
+  readTilt: (out: { x: number; y: number }) => void;
+  /** Takes the current grip as neutral; false while the device is moving. */
+  centreTilt: () => boolean;
   onReset: () => void;
   onBack: () => void;
   onHover: () => void;
@@ -195,11 +199,9 @@ function tiltStatusText(status: TiltStatus, control: ControlInfo): string {
     case 'active':
       return control.calibrated
         ? 'Tilt is steering and calibrated.'
-        : 'Tilt is ready. It calibrates before your next run.';
+        : 'Tilt is ready. It calibrates as soon as you hold still.';
     default:
-      return control.touchPrimary
-        ? 'Tilt is off in this control mode.'
-        : 'Auto uses tilt on phones and tablets.';
+      return 'Tilt is off in this control mode.';
   }
 }
 
@@ -214,6 +216,8 @@ export function SettingsMenu({
   onChange,
   onEnableTilt,
   onRecalibrate,
+  readTilt,
+  centreTilt,
   onReset,
   onBack,
   onHover,
@@ -371,6 +375,7 @@ export function SettingsMenu({
             <Section title="Steering">
               <Slider
                 label="Movement sensitivity"
+                hint="Top speed of the ship, whatever you steer with. 1.00× is recommended."
                 value={settings.movementSensitivity}
                 min={MOVEMENT.SENSITIVITY_MIN}
                 max={MOVEMENT.SENSITIVITY_MAX}
@@ -434,10 +439,13 @@ export function SettingsMenu({
                       Recalibrate tilt
                     </button>
                   </div>
+                  {tiltSteering && control.status === 'active' && (
+                    <TiltMeter read={readTilt} centre={centreTilt} calibrated={control.calibrated} />
+                  )}
                 </div>
                 <Slider
                   label="Tilt sensitivity"
-                  hint={`Full speed at about ${Math.round(TILT.MAX_TILT / settings.tiltSensitivity)}° of tilt.`}
+                  hint={`Full speed at a ${Math.round(TILT.MAX_ROLL / settings.tiltSensitivity)}° turn or a ${Math.round(TILT.MAX_PITCH / settings.tiltSensitivity)}° tip. 1.00× is recommended.`}
                   value={settings.tiltSensitivity}
                   min={TILT.SENSITIVITY_MIN}
                   max={TILT.SENSITIVITY_MAX}
@@ -447,7 +455,7 @@ export function SettingsMenu({
                 />
                 <Slider
                   label="Tilt dead zone"
-                  hint="Tilt this small is ignored, so a steady hand holds a steady line."
+                  hint={`Tilt this small is ignored, so a steady hand holds a steady line. ${TILT.DEAD_ZONE_DEFAULT.toFixed(1)}° is recommended.`}
                   value={settings.tiltDeadZone}
                   min={TILT.DEAD_ZONE_MIN}
                   max={TILT.DEAD_ZONE_MAX}
@@ -484,7 +492,7 @@ export function SettingsMenu({
                     label="Style"
                     hint={
                       settings.joystickMode === 'dynamic'
-                        ? 'Appears under your thumb anywhere on its half of the screen, then holds still while you steer.'
+                        ? 'Appears under your thumb wherever you touch.'
                         : 'Stays in the corner; start your drag on the stick.'
                     }
                     options={JOYSTICK_MODES}
@@ -494,16 +502,31 @@ export function SettingsMenu({
                   />
                   <Choice
                     label="Hand"
+                    hint={
+                      settings.joystickSide === 'either'
+                        ? 'Steer with either thumb, anywhere on the screen.'
+                        : `Only the ${settings.joystickSide} half of the screen steers.`
+                    }
                     options={JOYSTICK_SIDES}
                     value={settings.joystickSide}
                     onChange={(joystickSide) => onChange({ joystickSide })}
                     onHover={onHover}
                   />
                   <Slider
+                    label="Joystick sensitivity"
+                    hint="Higher reaches full speed with a shorter push. 1.00× is recommended."
+                    value={settings.joystickSensitivity}
+                    min={JOYSTICK.SENSITIVITY_MIN}
+                    max={JOYSTICK.SENSITIVITY_MAX}
+                    step={0.05}
+                    format={times}
+                    onChange={(joystickSensitivity) => onChange({ joystickSensitivity })}
+                  />
+                  <Slider
                     label="Joystick size"
                     value={settings.joystickSize}
-                    min={JOYSTICK_SIZE_MIN}
-                    max={JOYSTICK_SIZE_MAX}
+                    min={JOYSTICK.SIZE_MIN}
+                    max={JOYSTICK.SIZE_MAX}
                     step={0.05}
                     format={percent}
                     onChange={(joystickSize) => onChange({ joystickSize })}

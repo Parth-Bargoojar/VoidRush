@@ -1,11 +1,12 @@
 /**
  * VOIDRUSH — tilt steering from the browser's DeviceOrientation API.
  *
- * Sensor events only record state: each valid reading is converted to a target
- * steering axis and stored. Nothing moves here. The game loop calls `update`
- * once per fixed step, which applies smoothing with that step's dt and checks
- * the sensor has not gone quiet. The player then consumes the result through
- * the same InputState as the keyboard, so there is one movement model.
+ * Sensor events only record state: each valid reading is filtered, converted to
+ * a target steering axis and stored. Nothing moves here. The game loop calls
+ * `update` once per fixed step, which eases toward that target, keeps neutral
+ * centred on the player's grip and checks the sensor has not gone quiet. The
+ * player then consumes the result through the same InputState as the keyboard,
+ * so there is one movement model.
  *
  * The event handler allocates nothing: every intermediate lives in a field.
  *
@@ -19,8 +20,13 @@ import type { TiltStatus } from '../types';
 import { clamp } from '../utils/MathUtils';
 import {
   CalibrationAccumulator,
+  centringShift,
   DEFAULT_TUNING,
+  HeldPose,
   normaliseScreenAngle,
+  pitchOf,
+  PoseFilter,
+  rollOf,
   smoothToward,
   steeringFromUp,
   upInScreenFrame,
@@ -110,6 +116,12 @@ export class GyroscopeInput {
 
   private calibrating = false;
   private readonly accumulator = new CalibrationAccumulator();
+  private readonly filter = new PoseFilter();
+  private readonly held = new HeldPose();
+  /** Seconds of fast centring left after a start or resume. */
+  private settling = 0;
+  /** Seconds left to take a new neutral pose that was not steady when asked. */
+  private recentring = 0;
 
   // Per-event scratch, reused so the handler never allocates.
   private readonly up = vec3();
@@ -118,7 +130,12 @@ export class GyroscopeInput {
   private outX = 0;
   private outY = 0;
 
-  private listenStartedAt = 0;
+  /**
+   * Milliseconds of game time since the last reading, or since listening
+   * started. Not wall time: a frame that stalls for a second holds up sensor
+   * events too, and must not look like a dead sensor.
+   */
+  private silence = 0;
   private lastSampleAt = 0;
   private sampled = false;
 
@@ -155,6 +172,18 @@ export class GyroscopeInput {
 
   get y(): number {
     return this.outY;
+  }
+
+  /**
+   * Where the latest reading steers, before the game loop's easing. For live
+   * feedback on screens where the loop is not stepping.
+   */
+  get aimX(): number {
+    return this.target.x;
+  }
+
+  get aimY(): number {
+    return this.target.y;
   }
 
   get calibrated(): boolean {
@@ -250,7 +279,9 @@ export class GyroscopeInput {
     this.listening = true;
     this.angle = normaliseScreenAngle(env.readScreenAngle());
     this.sampled = false;
-    this.listenStartedAt = env.now();
+    this.silence = 0;
+    this.filter.reset();
+    this.held.reset();
     env.sensorTarget.addEventListener('deviceorientation', this.handleReading);
     env.orientationTarget.addEventListener(env.orientationEvent, this.handleRotation);
     this.setStatus('waiting');
@@ -322,15 +353,39 @@ export class GyroscopeInput {
    * Ends collection. A steady result becomes the neutral pose; an unsteady one
    * does too when `acceptUnsteady` is set (the player has already been asked
    * to hold still more than once). No signal never changes the neutral pose.
+   * Samples are averaged unfiltered: the mean of raw readings has no lag.
    */
   finishCalibration(acceptUnsteady = false): CalibrationResult {
     this.calibrating = false;
     const result = this.accumulator.result();
     if (result.ok || (result.reason === 'unsteady' && acceptUnsteady)) {
       this.neutral = { roll: result.neutral.roll, pitch: result.neutral.pitch };
+      this.aim();
       this.callbacks.onCalibrationChange?.(true);
     }
     return result;
+  }
+
+  /**
+   * Takes the pose the device is being held in right now as neutral, with no
+   * countdown. Called on every start and resume, because a grip never survives
+   * a trip through a menu. Returns false when the recent readings are missing
+   * or too unsteady to trust. An existing neutral pose then steers until the
+   * device is steady, which the game loop keeps checking for a moment.
+   */
+  recentre(): boolean {
+    if (!this.env || !this.listening || !this.sampled) return false;
+    this.settling = TILT.SETTLE_SECONDS;
+    if (this.silence > TILT.SENSOR_TIMEOUT_MS || !this.held.steady) {
+      this.recentring = TILT.RECENTRE_SECONDS;
+      return false;
+    }
+    this.recentring = 0;
+    const first = this.neutral === null;
+    this.neutral = { roll: rollOf(this.held.up), pitch: pitchOf(this.held.up) };
+    this.aim();
+    if (first) this.callbacks.onCalibrationChange?.(true);
+    return true;
   }
 
   cancelCalibration(): void {
@@ -352,27 +407,57 @@ export class GyroscopeInput {
    * -------------------------------------------------------------- */
 
   /**
-   * Advances smoothing by `dt` seconds and checks for a silent sensor. Cheap
-   * enough to run every fixed step.
+   * Advances easing and centring by `dt` seconds and checks for a silent
+   * sensor. Cheap enough to run every fixed step.
    */
   update(dt: number): void {
-    if (this.listening && this.env) {
-      const time = this.env.now();
+    if (this.listening) {
+      this.silence += dt * 1000;
       if (!this.sampled) {
-        if (time - this.listenStartedAt > TILT.PROBE_TIMEOUT_MS) {
+        if (this.silence > TILT.PROBE_TIMEOUT_MS) {
           // The API exists but nothing is behind it (a desktop browser).
           this.markUnavailable();
           return;
         }
-      } else if (time - this.lastSampleAt > TILT.SENSOR_TIMEOUT_MS) {
+      } else if (this.silence > TILT.SENSOR_TIMEOUT_MS) {
         this.target.x = 0;
         this.target.y = 0;
         this.setStatus('lost');
+      } else {
+        this.centre(dt);
       }
     }
     // Returning toward neutral, or losing the sensor, decelerates smoothly.
     this.outX = clamp(smoothToward(this.outX, this.target.x, dt, TILT.SMOOTHING_TAU), -1, 1);
     this.outY = clamp(smoothToward(this.outY, this.target.y, dt, TILT.SMOOTHING_TAU), -1, 1);
+  }
+
+  /** Lets neutral follow a grip that slowly sags. See TILT.CENTRE_TAU. */
+  private centre(dt: number): void {
+    if (!this.neutral || this.calibrating) return;
+    if (this.recentring > 0) {
+      const left = this.recentring - dt;
+      if (!this.recentre()) this.recentring = left;
+    }
+    const tau = this.settling > 0 ? TILT.SETTLE_TAU : TILT.CENTRE_TAU;
+    this.settling = Math.max(0, this.settling - dt);
+    const x = centringShift(this.deviation.x, dt, tau);
+    const y = centringShift(this.deviation.y, dt, tau);
+    if (x === 0 && y === 0) return;
+    this.neutral.roll += x;
+    // Vertical deviation is measured against pitch; see `deviationFrom`.
+    this.neutral.pitch -= y;
+    this.aim();
+  }
+
+  /** Recomputes the target from the latest filtered pose. */
+  private aim(): void {
+    if (this.neutral === null) {
+      this.target.x = 0;
+      this.target.y = 0;
+      return;
+    }
+    steeringFromUp(this.filter.up, this.neutral, this.tuning, this.deviation, this.target);
   }
 
   /** Zeroes the smoothed output, e.g. on pause, resume and restart. */
@@ -390,20 +475,20 @@ export class GyroscopeInput {
     if (!this.listening || !this.env) return;
     if (!upInScreenFrame(event.beta, event.gamma, this.angle, this.up)) return;
 
+    const time = this.env.now();
+    const dt = this.sampled ? (time - this.lastSampleAt) / 1000 : Infinity;
     this.sampled = true;
-    this.lastSampleAt = this.env.now();
+    this.lastSampleAt = time;
+    this.silence = 0;
+    this.filter.add(this.up, dt);
+    this.held.add(this.filter.up, dt);
     if (this.currentStatus !== 'active') this.setStatus('active');
 
     if (this.calibrating) {
       this.accumulator.add(this.up);
       return;
     }
-    if (this.neutral === null) {
-      this.target.x = 0;
-      this.target.y = 0;
-      return;
-    }
-    steeringFromUp(this.up, this.neutral, this.tuning, this.deviation, this.target);
+    this.aim();
   };
 
   /** Exposed for tests; the browser calls it when the screen rotates. */
@@ -414,6 +499,8 @@ export class GyroscopeInput {
     this.angle = next;
     // Readings taken in the old orientation are meaningless in the new one.
     if (this.calibrating) this.accumulator.reset();
+    this.filter.reset();
+    this.held.reset();
     this.invalidateCalibration();
     this.resetOutput();
     this.callbacks.onOrientationChange?.(next);
