@@ -22,9 +22,11 @@ export class Voice {
     spec: SoundSpec,
     destination: AudioNode,
     volume: number,
+    /** Seconds to wait before it starts. */
+    delay = 0,
   ) {
     this.context = context;
-    const now = context.currentTime;
+    const now = context.currentTime + delay;
     const end = now + spec.duration;
 
     const gain = context.createGain();

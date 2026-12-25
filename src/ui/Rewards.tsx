@@ -171,7 +171,8 @@ export function Rewards({ progress, onPreview, onChoose, onBack, onHover }: Rewa
             <MissionList missions={missionViews(progress)} />
             <p className="tip">
               Finished missions are replaced with harder ones that pay more. Green cells in the
-              tunnel are energy too: the big ones sit close to an obstacle&apos;s edge.
+              tunnel are energy too. The big ones sit close to an obstacle&apos;s edge. Every fifth
+              cell you catch pays a bonus.
             </p>
           </>
         ) : (

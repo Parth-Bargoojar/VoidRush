@@ -16,9 +16,10 @@ import type { SoundId } from '../config/AudioConfig';
 import { ENERGY } from '../config/EnergyConfig';
 import { CAMERA, MOVEMENT, REVIVE } from '../config/GameConfig';
 import { GAMEPAD } from '../config/GamepadConfig';
+import { VISUAL } from '../config/VisualConfig';
 import type { LookKind } from '../config/Looks';
 import { NEAR_MISS_REWARD } from '../config/ScoreConfig';
-import { Game } from '../game/Game';
+import { Game, type EnergyPickup } from '../game/Game';
 import { GameLoop } from '../game/GameLoop';
 import { GameStateMachine, type GameAction } from '../game/GameStateMachine';
 import { ALL_OBSTACLE_TYPES } from '../obstacles/ObstacleFactory';
@@ -59,6 +60,8 @@ import { GameBridge } from './GameBridge';
 
 /** Vibration lengths in ms. Kept short: feedback, not a buzz. */
 const HAPTIC_NEAR_MISS_MS = 12;
+const HAPTIC_ENERGY_MS = 18;
+const HAPTIC_SURGE: readonly number[] = [20, 30, 45];
 const HAPTIC_COLLISION: readonly number[] = [45, 40, 90];
 
 export interface AppListener {
@@ -179,7 +182,7 @@ export class VoidrushApp {
         this.bridge.emit('COMBO', `COMBO ×${multiplier}`, multiplier, this.game.time),
       onSurvivalMilestone: (multiplier, label) =>
         this.bridge.emit('MILESTONE', label, multiplier, this.game.time),
-      onEnergy: (value, chain) => this.onEnergy(value, chain),
+      onEnergy: (pickup) => this.onEnergy(pickup),
       onRunEnded: () => this.finishRun(),
     });
 
@@ -446,6 +449,7 @@ export class VoidrushApp {
         visualIntensity: this.game.state.visualIntensity,
         survivalMultiplier: this.game.score.survivalMultiplier,
         energy: this.game.score.energy,
+        energyCharge: this.game.energyCharge,
       },
       this.game.time,
     );
@@ -462,23 +466,28 @@ export class VoidrushApp {
     }
   }
 
-  private onEnergy(value: number, chain: number): void {
-    // Cells taken in quick succession climb a scale.
-    if (value >= ENERGY.RISK_VALUE) this.audio.play('ENERGY_BIG');
-    else this.audio.play('ENERGY', 2 ** ((chain * 2) / 12));
+  private onEnergy(pickup: Readonly<EnergyPickup>): void {
+    this.renderer?.collectEnergy(pickup, this.game.time);
+    this.audio.playEnergy(pickup.charge, pickup.core, pickup.surge, VISUAL.ENERGY_PULL_SECONDS);
+    if (pickup.surge) this.bridge.emit('SURGE', 'SURGE', ENERGY.SURGE_VALUE, this.game.time);
+    if (pickup.surge) this.vibrate(HAPTIC_SURGE, GAMEPAD.RUMBLE_SURGE);
+    else this.vibrate(HAPTIC_ENERGY_MS, GAMEPAD.RUMBLE_ENERGY);
   }
 
   /** Short vibrations for the events a player feels rather than watches. */
   private haptic(id: SoundId): void {
+    if (id === 'COLLISION') this.vibrate(HAPTIC_COLLISION, GAMEPAD.RUMBLE_COLLISION);
+    else if (id === 'NEAR_MISS') this.vibrate(HAPTIC_NEAR_MISS_MS, GAMEPAD.RUMBLE_NEAR_MISS);
+  }
+
+  private vibrate(
+    pattern: number | readonly number[],
+    rumble: Parameters<GamepadInput['rumble']>[0],
+  ): void {
     if (!this.settings.haptics) return;
-    if (id !== 'COLLISION' && id !== 'NEAR_MISS') return;
     // Controller rumble, on pads that support it.
-    if (this.gamepadInfo.rumble) {
-      this.gamepad.rumble(id === 'COLLISION' ? GAMEPAD.RUMBLE_COLLISION : GAMEPAD.RUMBLE_NEAR_MISS);
-    }
+    if (this.gamepadInfo.rumble) this.gamepad.rumble(rumble);
     if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
-    const pattern: number | readonly number[] =
-      id === 'COLLISION' ? HAPTIC_COLLISION : HAPTIC_NEAR_MISS_MS;
     try {
       navigator.vibrate(pattern as number | number[]);
     } catch {

@@ -386,7 +386,7 @@ export interface PersistedStats {
 
 export interface HudEvent {
   id: number;
-  kind: 'NEAR_MISS' | 'COMBO' | 'MILESTONE' | 'BONUS' | 'MISSION';
+  kind: 'NEAR_MISS' | 'COMBO' | 'MILESTONE' | 'BONUS' | 'MISSION' | 'SURGE';
   label: string;
   value: number;
 }
@@ -403,5 +403,7 @@ export interface HudSnapshot {
   survivalMultiplier: number;
   /** Energy collected this run. */
   energy: number;
+  /** Cells caught towards the next surge. */
+  energyCharge: number;
   events: readonly HudEvent[];
 }

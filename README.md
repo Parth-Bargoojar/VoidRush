@@ -34,7 +34,7 @@
 - 🧪 **Inspect any archetype in development:** run `npm run dev` and open `/?archetype=SERPENT` (any type name) to make every obstacle that archetype. Ignored in production builds.
 - ⚡ **Combo & Near-Miss Mechanics:** Precision reward system with proximity-based near-miss detection (+250 to +1,000 pts) and combo multipliers.
 - ❤️ **One Revive per Run:** Crash after 10 seconds or more and you can carry on once, keeping your score and speed.
-- 🔋 **Energy & Unlocks:** Collect green energy cells in flight; the big ones sit close to an obstacle's edge. Spend energy on 4 extra tunnel themes and 4 light-streak styles, which can be tried on before buying. Looks only, never an advantage.
+- 🔋 **Energy & Unlocks:** Steer for the green energy cells: they are pulled in, burst and fly to your counter. The big cores sit close to an obstacle's edge, and every fifth catch sets off a surge that pays extra. Spend energy on 4 extra tunnel themes and 4 light-streak styles, which can be tried on before buying. Looks only, never an advantage.
 - 🎯 **Missions:** Three small goals at a time, so short runs still earn something. Finished ones are replaced with harder ones that pay more.
 - 📅 **Daily Challenge:** One course a day, the same for everyone, with a streak that raises the reward for each day in a row.
 - 💡 **Realistic Lighting:** Worn paint, bare steel and glowing edges lit by the tunnel's own lamps, with reflections, HDR bloom, filmic tone mapping and real anti-aliasing. Quality steps down by itself if a device's graphics card can't keep up.

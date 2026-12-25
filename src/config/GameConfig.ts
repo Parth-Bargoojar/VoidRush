@@ -125,6 +125,9 @@ export const CAMERA = frozen({
   SHAKE_COLLISION: 1,
   SHAKE_COMBO: 0.35,
   SHAKE_DECAY_TAU: 0.18,
+  /** How quickly a widening of the view comes on and wears off. */
+  KICK_ATTACK_TAU: 0.05,
+  KICK_DECAY_TAU: 0.22,
   /** World units of camera displacement at full shake. */
   SHAKE_AMPLITUDE: 1.6,
   /** Combo milestone interval that triggers a shake pulse. */

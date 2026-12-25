@@ -146,9 +146,29 @@ export const VISUAL = frozen({
 
   BONUS_COLOR: 0x5dffb0,
   /** Energy cells share the bonus green: whatever the theme, green is worth going for. */
-  ENERGY_COLOR: 0x18f07c,
-  ENERGY_GLOW: 1.5,
-  ENERGY_RISK_GLOW: 2.2,
+  ENERGY_COLOR: 0x08e868,
+  ENERGY_GLOW: 1.15,
+  ENERGY_CORE_GLOW: 1.5,
+  /*
+   * Catching a cell: it is pulled in to a point low in front of the player,
+   * bursts there, and sends a wave of light down the tunnel. All of it is over
+   * well before the next obstacle, and stays out of the middle of the view.
+   */
+  ENERGY_PULL_SECONDS: 0.17,
+  ENERGY_BURST_SECONDS: 0.42,
+  /** Where the burst happens, in front of the camera. */
+  ENERGY_BURST_Y: -1.15,
+  ENERGY_BURST_Z: -3.2,
+  ENERGY_SPARKS: 14,
+  ENERGY_SURGE_SPARKS: 30,
+  /** The wave down the tunnel wall: how long it takes, how far it runs. */
+  ENERGY_WAVE_SECONDS: 0.75,
+  ENERGY_WAVE_LENGTH: 230,
+  ENERGY_WAVE_GLOW: 0.6,
+  ENERGY_SURGE_WAVE_GLOW: 1.9,
+  /** Momentary widening of the view, in degrees. */
+  ENERGY_FOV_KICK: 2.2,
+  ENERGY_SURGE_FOV_KICK: 6,
 
   BLOOM_STRENGTH: 0.55,
   /** Linear brightness above which light spills into the bloom. */

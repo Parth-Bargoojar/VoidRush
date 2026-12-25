@@ -61,6 +61,8 @@ export class AudioEngine {
   private readonly fading = new Set<MusicSequencer>();
   /** The first theme differs from visit to visit; after that they take turns. */
   private themeIndex = Math.floor(Math.random() * MUSIC_THEMES.length);
+  /** The music's key, in the octave the energy bells ring in. */
+  private bellRoot = 659;
   /** True once a run has played the current theme, so the next run moves on. */
   private themeHeard = false;
   private calm = true;
@@ -254,6 +256,9 @@ export class AudioEngine {
       this.sequencer = new MusicSequencer(this.context, this.musicGain, theme, this.calm);
       this.sequencer.start();
       const root = pitchToHz(theme.chords[0]![0]);
+      this.bellRoot = root;
+      while (this.bellRoot < AUDIO.ENERGY_BELL_FROM) this.bellRoot *= 2;
+      while (this.bellRoot >= AUDIO.ENERGY_BELL_FROM * 2) this.bellRoot /= 2;
       for (const source of this.droneSources) source.frequency.value = root;
     } catch {
       // Without music the game still plays.
@@ -335,7 +340,37 @@ export class AudioEngine {
   }
 
   /** `pitch` scales the sound's frequencies. */
-  play(id: SoundId, pitch = 1): void {
+  /**
+   * A caught energy cell: pulled in, landing `lands` seconds from now with a
+   * thump and a bell in the music's key. `charge` is its place in the climb
+   * towards a surge, from 1.
+   */
+  playEnergy(charge: number, core: boolean, surge: boolean, lands: number): void {
+    const steps = AUDIO.ENERGY_STEPS;
+    const step = steps[Math.min(charge, steps.length) - 1] ?? 0;
+    const bell = this.bellRoot * 2 ** (step / 12);
+    this.play('ENERGY_PULL', core || surge ? 0.8 : 1);
+    this.play('ENERGY_HIT', core || surge ? 0.8 : 1, lands);
+    if (surge) {
+      // The whole climb again, quickly, over a rising sweep.
+      this.play('ENERGY_SURGE', this.bellRoot / 4, lands);
+      steps.forEach((semitones, i) => {
+        const at = lands + i * 0.06;
+        this.play('ENERGY_BELL', this.bellRoot * 2 ** (semitones / 12), at);
+        this.play('ENERGY_SHINE', this.bellRoot * 2 ** (1 + semitones / 12), at);
+      });
+      return;
+    }
+    this.play('ENERGY_BELL', bell, lands);
+    this.play('ENERGY_SHINE', bell * 2, lands + 0.045);
+    if (core) {
+      // A fifth and an octave on top make it the bigger prize.
+      this.play('ENERGY_BELL', bell * 1.5, lands + 0.06);
+      this.play('ENERGY_SHINE', bell * 4, lands + 0.12);
+    }
+  }
+
+  play(id: SoundId, pitch = 1, delay = 0): void {
     const context = this.context;
     if (!context || !this.sfxGain) return;
     // Drop the oldest voice rather than letting the graph grow without limit.
@@ -344,7 +379,7 @@ export class AudioEngine {
       if (oldest) oldest.dispose();
     }
     try {
-      const voice = new Voice(context, specFor(id, pitch), this.sfxGain, 1);
+      const voice = new Voice(context, specFor(id, pitch), this.sfxGain, 1, delay);
       voice.onRetire = (): void => {
         this.live.delete(voice);
       };

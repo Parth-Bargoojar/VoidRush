@@ -16,8 +16,8 @@ import { preview } from 'vite';
 const CRAZYGAMES = process.argv.includes('crazygames');
 const OUT_DIR = path.resolve(CRAZYGAMES ? 'artifacts/progress-qa-crazygames' : 'artifacts/progress-qa');
 const PORT = CRAZYGAMES ? 4189 : 4188;
-/** Left unsteered, this run crashes after about 14 s and passes some energy. */
-const SEED = 5;
+/** Left unsteered, this run catches a cell in its first seconds and crashes after about 15 s. */
+const SEED = 285;
 
 const failures: string[] = [];
 const errors: string[] = [];
@@ -113,6 +113,14 @@ async function play(browser: Browser, size: Size): Promise<void> {
   await reached(page, 'PLAYING');
   await page.waitForFunction('window.voidrushDiagnostics().runEnergy > 0', undefined, { timeout: 15_000 });
   check(true, 'energy is collected in flight');
+  // It flies to the counter, which only then goes up.
+  await page.waitForFunction(
+    `document.querySelector('.hud__energy-value')?.textContent === String(window.voidrushDiagnostics().runEnergy) && document.querySelectorAll('.charge__on').length > 0`,
+    undefined,
+    { timeout: 5_000 },
+  );
+  await page.waitForTimeout(500);
+  check((await page.locator('.energy-mote').count()) === 0, 'the energy reaches the counter and nothing is left behind');
   await shoot('flight');
   await page.keyboard.press('p');
   await reached(page, 'PAUSED');

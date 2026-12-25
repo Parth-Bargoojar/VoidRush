@@ -31,6 +31,7 @@ import {
 import { ObstacleFactory } from '../obstacles/ObstacleFactory';
 import { Rng } from '../utils/Random';
 import { now } from '../utils/Timing';
+import type { EnergyCell } from '../world/EnergyField';
 import { WorldManager } from '../world/WorldManager';
 import type {
   DifficultyState,
@@ -50,9 +51,23 @@ export interface GameHooks {
   onBonus?: (label: string, points: number) => void;
   /** A survival milestone was reached; points now carry `multiplier`. */
   onSurvivalMilestone?: (multiplier: number, label: string) => void;
-  /** Energy cells worth `value` were collected; `chain` counts quick successions. */
-  onEnergy?: (value: number, chain: number) => void;
+  /** An energy cell was caught. The object is reused, so read it at once. */
+  onEnergy?: (pickup: Readonly<EnergyPickup>) => void;
   onRunEnded?: () => void;
+}
+
+export interface EnergyPickup {
+  /** What it paid, the surge included. */
+  value: number;
+  core: boolean;
+  /** Cells towards the next surge, from 1 to `ENERGY.CHARGE_CELLS`. */
+  charge: number;
+  /** This one filled the charge. */
+  surge: boolean;
+  /** Where it was when caught: position across, and distance ahead. */
+  x: number;
+  y: number;
+  ahead: number;
 }
 
 export interface RunOptions {
@@ -92,8 +107,17 @@ export class Game {
   private menuDistance = 0;
   private impactElapsed = 0;
   private revivesLeft = 0;
-  private lastEnergyAt = 0;
-  private energyChain = 0;
+  /** Cells caught since the last surge. */
+  private charge = 0;
+  private readonly pickup: EnergyPickup = {
+    value: 0,
+    core: false,
+    charge: 0,
+    surge: false,
+    x: 0,
+    y: 0,
+    ahead: 0,
+  };
   private sensitivity: number;
   private hooks: GameHooks;
   private seed: number;
@@ -167,8 +191,7 @@ export class Game {
     this.topSpeed = SPEED.START;
     this.frameSkips = 0;
     this.revivesLeft = options.revives ?? REVIVE.PER_RUN;
-    this.lastEnergyAt = 0;
-    this.energyChain = 0;
+    this.charge = 0;
     resetPlayer(this.player);
     resetScoreState(this.score);
     this.world.reset(this.seed, this.rng, effectiveLateralSpeed(this.sensitivity));
@@ -263,19 +286,29 @@ export class Game {
     stepPlayer(this.player, input, dt, this.sensitivity);
     this.world.step(distancePrev, this.distance, tPrev, this.time, this.player);
     registerSurvival(this.score, dt);
-    if (this.world.energy.collected > 0) this.collectEnergy(this.world.energy.collected);
+    if (this.world.energy.caught) this.collectEnergy(this.world.energy.caught);
 
     this.consumeEvents();
   }
 
-  private collectEnergy(value: number): void {
-    this.score.energy += value;
-    this.energyChain =
-      this.time - this.lastEnergyAt <= ENERGY.CHAIN_SECONDS
-        ? Math.min(this.energyChain + 1, ENERGY.CHAIN_MAX)
-        : 0;
-    this.lastEnergyAt = this.time;
-    this.hooks.onEnergy?.(value, this.energyChain);
+  /** Cells caught towards the next surge. */
+  get energyCharge(): number {
+    return this.charge;
+  }
+
+  private collectEnergy(cell: EnergyCell): void {
+    const { pickup } = this;
+    pickup.charge = this.charge + 1;
+    pickup.surge = pickup.charge >= ENERGY.CHARGE_CELLS;
+    this.charge = pickup.surge ? 0 : pickup.charge;
+    pickup.core = cell.core;
+    pickup.value =
+      (cell.core ? ENERGY.CORE_VALUE : ENERGY.CELL_VALUE) + (pickup.surge ? ENERGY.SURGE_VALUE : 0);
+    pickup.x = cell.x;
+    pickup.y = cell.y;
+    pickup.ahead = Math.max(0, cell.zeroDistance - this.distance);
+    this.score.energy += pickup.value;
+    this.hooks.onEnergy?.(pickup);
   }
 
   private consumeEvents(): void {

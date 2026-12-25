@@ -68,5 +68,7 @@ export const GAMEPAD = frozen({
 
   /** Rumble on gamepads that support it: duration in ms, motor magnitudes in [0, 1]. */
   RUMBLE_NEAR_MISS: frozen({ duration: 60, strong: 0, weak: 0.45 }),
+  RUMBLE_ENERGY: frozen({ duration: 70, strong: 0.15, weak: 0.35 }),
+  RUMBLE_SURGE: frozen({ duration: 220, strong: 0.5, weak: 0.7 }),
   RUMBLE_COLLISION: frozen({ duration: 320, strong: 1, weak: 0.8 }),
 });

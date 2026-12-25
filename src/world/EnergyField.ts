@@ -1,5 +1,5 @@
 /**
- * TURBINE RUSH — where energy cells are and when they are collected.
+ * TURBINE RUSH — where energy cells are and when they are caught.
  *
  * Cells are placed as each obstacle is generated, from a random stream of their
  * own, so they can never change an obstacle course. Like obstacles they hold
@@ -17,9 +17,8 @@ export interface EnergyCell {
   x: number;
   y: number;
   zeroDistance: number;
-  value: number;
-  /** Close to an opening's edge, and worth more. */
-  risky: boolean;
+  /** Near an opening's edge, and worth more. */
+  core: boolean;
 }
 
 /** What the placement needs to know about the flight to an obstacle. */
@@ -38,126 +37,139 @@ const smooth = (t: number): number => t * t * (3 - 2 * t);
 
 const BORE: BorePoint = { x: 0, y: 0 };
 
+export function catchRadius(core: boolean): number {
+  return core ? ENERGY.CORE_RADIUS : ENERGY.CELL_RADIUS;
+}
+
+export function catchSeconds(core: boolean): number {
+  return core ? ENERGY.CORE_CATCH_SECONDS : ENERGY.CELL_CATCH_SECONDS;
+}
+
 export class EnergyField {
   /** Live cells, in no particular order. */
   readonly cells: EnergyCell[] = [];
-  /** Energy picked up during the most recent step. */
-  collected = 0;
+  /** The cell caught during the most recent step, if any. Valid until the next. */
+  caught: EnergyCell | null = null;
 
-  private readonly spare: EnergyCell[] = [];
   private rng: RngLike = new Rng(SEED_SALT);
   /** Run distance at which the last obstacle's far side reaches the player. */
   private clearFrom = 0;
+  /** Run time before which no further cell is placed. */
+  private nextAt: number = ENERGY.FIRST_SECONDS;
 
   reset(seed: number): void {
     this.rng = new Rng((seed ^ SEED_SALT) >>> 0);
+    this.nextAt = ENERGY.FIRST_SECONDS;
     this.clear(0);
   }
 
   /** Removes every cell. New ones start beyond `distance`. */
   clear(distance: number): void {
-    while (this.cells.length > 0) this.spare.push(this.cells.pop()!);
-    this.collected = 0;
+    this.cells.length = 0;
+    this.caught = null;
     this.clearFrom = distance;
   }
 
-  /** Places the cells that go with a newly generated obstacle. */
+  /** Places the cell, if one is due, that goes with a newly generated obstacle. */
   plan(obstacle: BaseObstacle, approach: EnergyApproach): void {
-    // The same draws for every obstacle, whatever is placed, so a skipped cell
-    // never shifts the ones after it.
-    const trail = this.rng.chance(ENERGY.TRAIL_CHANCE);
-    const count = this.rng.int(ENERGY.TRAIL_MIN, ENERGY.TRAIL_MAX + 1);
-    const risk = this.rng.chance(ENERGY.RISK_CHANCE);
-    const angle = this.rng.range(0, Math.PI * 2);
-
     const target = obstacle.getOpenings(obstacle.tCross)[0];
-    if (target) {
-      if (trail) this.placeTrail(obstacle, approach, target.cx, target.cy, count);
-      if (obstacle instanceof SerpentTube) this.placeInTube(obstacle);
-      else if (
-        risk &&
-        obstacle.tCross >= ENERGY.RISK_FROM_SECONDS &&
-        // Its layers sit away from its centre plane, where the cell would go.
-        obstacle.type !== 'COMBINATION'
-      ) {
-        this.placeRisky(obstacle, approach, target.cx, target.cy, angle);
-      }
+    if (target && obstacle.tCross >= this.nextAt && this.cells.length < ENERGY.MAX_CELLS) {
+      const wantsCore = this.rng.chance(ENERGY.CORE_CHANCE);
+      const angle = this.rng.range(0, Math.PI * 2);
+      const wait = this.rng.range(ENERGY.GAP_SECONDS_MIN, ENERGY.GAP_SECONDS_MAX);
+      const placed =
+        obstacle instanceof SerpentTube
+          ? this.placeInTube(obstacle)
+          : (wantsCore && this.placeCore(obstacle, approach, target.cx, target.cy, angle)) ||
+            this.placeCell(obstacle, approach, target.cx, target.cy, angle);
+      // With no good spot here, the next obstacle gets the chance instead.
+      if (placed) this.nextAt = obstacle.tCross + wait;
     }
     this.clearFrom = obstacle.zeroDistance + Math.max(obstacle.depthHalf, obstacle.trailingLength);
   }
 
-  private add(x: number, y: number, zeroDistance: number, value: number, risky: boolean): void {
-    if (this.cells.length >= ENERGY.MAX_CELLS) return;
-    const cell = this.spare.pop() ?? { x: 0, y: 0, zeroDistance: 0, value: 0, risky: false };
-    cell.x = x;
-    cell.y = y;
-    cell.zeroDistance = zeroDistance;
-    cell.value = value;
-    cell.risky = risky;
-    this.cells.push(cell);
+  private add(x: number, y: number, zeroDistance: number, core: boolean): true {
+    this.cells.push({ x, y, zeroDistance, core });
+    return true;
   }
 
-  /** A line of cells from where the player is to the opening ahead. */
-  private placeTrail(
-    obstacle: BaseObstacle,
-    approach: EnergyApproach,
-    x: number,
-    y: number,
-    count: number,
-  ): void {
-    const gapStart = this.clearFrom;
-    const gap = obstacle.zeroDistance - gapStart;
-    const start = gapStart + Math.max(ENERGY.TRAIL_MARGIN, gap * 0.25);
-    const end = obstacle.zeroDistance - obstacle.depthHalf - ENERGY.TRAIL_MARGIN;
-    if (end - start < ENERGY.TRAIL_MIN_LENGTH) return;
-    for (let i = 0; i < count; i += 1) {
-      const at = start + ((end - start) * i) / (count - 1);
-      const k = smooth((at - gapStart) / gap);
-      this.add(
-        approach.fromX + (x - approach.fromX) * k,
-        approach.fromY + (y - approach.fromY) * k,
-        at,
-        ENERGY.TRAIL_VALUE,
-        false,
-      );
-    }
-  }
-
-  /** Cells down the centre line of a tube, which the player has to follow anyway. */
-  private placeInTube(tube: SerpentTube): void {
-    const length = tube.trailingLength;
-    for (let i = 0; i < ENERGY.TUBE_CELLS; i += 1) {
-      const along = (i + 0.5) / ENERGY.TUBE_CELLS;
-      tube.pathAt(tube.tCross + (tube.exitTCross - tube.tCross) * along, BORE);
-      this.add(BORE.x, BORE.y, tube.zeroDistance + length * along, ENERGY.TRAIL_VALUE, false);
-    }
-  }
-
-  /** One valuable cell in the opening's plane, as near its edge as is safe. */
-  private placeRisky(
+  /** A cell in the open, off the direct line but well within reach of it. */
+  private placeCell(
     obstacle: BaseObstacle,
     approach: EnergyApproach,
     x: number,
     y: number,
     angle: number,
-  ): void {
+  ): boolean {
+    const gap = obstacle.zeroDistance - this.clearFrom;
+    const along =
+      ENERGY.CELL_ALONG_MIN +
+      (ENERGY.CELL_ALONG_MAX - ENERGY.CELL_ALONG_MIN) * this.rng.range(0, 1);
+    const at = this.clearFrom + gap * along;
+    if (
+      at - this.clearFrom < ENERGY.CELL_MARGIN ||
+      obstacle.zeroDistance - obstacle.depthHalf - at < ENERGY.CELL_MARGIN
+    ) {
+      return false;
+    }
+    const k = smooth(along);
+    const lineX = approach.fromX + (x - approach.fromX) * k;
+    const lineY = approach.fromY + (y - approach.fromY) * k;
+    const flight = obstacle.tCross - approach.fromTime;
+    const speed = approach.lateralSpeed * ENERGY.REACH;
+    const reachIn = speed * Math.max(0, flight * along - MOVEMENT.TAU);
+    const reachOut = speed * Math.max(0, flight * (1 - along) - MOVEMENT.TAU);
+    // Turn round the line, furthest first, until the detour fits the flight.
+    for (let i = 0; i < 12; i += 1) {
+      const side = angle + ((i % 4) * Math.PI) / 2;
+      const offset =
+        ENERGY.CELL_OFFSET_MAX -
+        ((ENERGY.CELL_OFFSET_MAX - ENERGY.CELL_OFFSET_MIN) * Math.floor(i / 4)) / 2;
+      const cx = lineX + Math.cos(side) * offset;
+      const cy = lineY + Math.sin(side) * offset;
+      if (Math.abs(cx) > WORLD.PLAYER_CLAMP || Math.abs(cy) > WORLD.PLAYER_CLAMP) continue;
+      // Reaching the catch radius is enough, but leave that as slack.
+      if (Math.hypot(cx - approach.fromX, cy - approach.fromY) > reachIn) continue;
+      if (Math.hypot(cx - x, cy - y) > reachOut) continue;
+      return this.add(cx, cy, at, false);
+    }
+    return false;
+  }
+
+  /** One cell half-way down a tube, on the bore the player is following. */
+  private placeInTube(tube: SerpentTube): boolean {
+    tube.pathAt((tube.tCross + tube.exitTCross) / 2, BORE);
+    return this.add(BORE.x, BORE.y, tube.zeroDistance + tube.trailingLength / 2, false);
+  }
+
+  /** A core in the opening's plane, as near its edge as is safe. */
+  private placeCore(
+    obstacle: BaseObstacle,
+    approach: EnergyApproach,
+    x: number,
+    y: number,
+    angle: number,
+  ): boolean {
+    // A combination's layers sit away from its centre plane, where the core would go.
+    if (obstacle.tCross < ENERGY.CORE_FROM_SECONDS || obstacle.type === 'COMBINATION') return false;
     const travel = obstacle.tCross - approach.fromTime - MOVEMENT.TAU;
-    const reach = approach.lateralSpeed * Math.max(0, travel) * ENERGY.RISK_REACH;
-    // One side, or the other if the first is out of reach or too tight.
-    for (const side of [angle, angle + Math.PI]) {
-      const dx = Math.cos(side);
-      const dy = Math.sin(side);
+    const reach = approach.lateralSpeed * Math.max(0, travel) * ENERGY.REACH;
+    for (let i = 0; i < 4; i += 1) {
+      const dx = Math.cos(angle + (i * Math.PI) / 2);
+      const dy = Math.sin(angle + (i * Math.PI) / 2);
       let offset = 0;
-      while (this.fits(obstacle, x + dx * (offset + ENERGY.RISK_STEP), y + dy * (offset + ENERGY.RISK_STEP))) {
-        offset += ENERGY.RISK_STEP;
+      while (
+        this.fits(obstacle, x + dx * (offset + ENERGY.CORE_STEP), y + dy * (offset + ENERGY.CORE_STEP))
+      ) {
+        offset += ENERGY.CORE_STEP;
       }
-      if (offset < ENERGY.RISK_MIN_OFFSET) continue;
+      if (offset < ENERGY.CORE_MIN_OFFSET) continue;
       const cx = x + dx * offset;
       const cy = y + dy * offset;
       if (Math.hypot(cx - approach.fromX, cy - approach.fromY) > reach) continue;
-      this.add(cx, cy, obstacle.zeroDistance, ENERGY.RISK_VALUE, true);
-      return;
+      return this.add(cx, cy, obstacle.zeroDistance, true);
     }
+    return false;
   }
 
   /** True when the ship can pass straight through (x, y) with air to spare. */
@@ -165,7 +177,7 @@ export class EnergyField {
     if (Math.abs(x) > WORLD.PLAYER_CLAMP || Math.abs(y) > WORLD.PLAYER_CLAMP) return false;
     const speed = obstacle.plannedSpeed;
     const depth = obstacle.depthHalf;
-    const needed = WORLD.PLAYER_RADIUS + ENERGY.RISK_CLEARANCE;
+    const needed = WORLD.PLAYER_RADIUS + ENERGY.CORE_CLEARANCE;
     // Entering, centred and leaving: a moving opening has to stay clear throughout.
     for (let i = -2; i <= 2; i += 1) {
       const z = (depth * i) / 2;
@@ -174,23 +186,20 @@ export class EnergyField {
     return true;
   }
 
-  /** Collects what the player flew through this step and drops what is behind. */
-  step(distancePrev: number, distanceCur: number, player: Player): void {
-    this.collected = 0;
+  /** Catches what the player is lined up on and drops what is behind. */
+  step(distance: number, speed: number, player: Player): void {
+    this.caught = null;
     for (let i = this.cells.length - 1; i >= 0; i -= 1) {
       const cell = this.cells[i]!;
-      if (cell.zeroDistance > distanceCur) continue;
-      const u =
-        distanceCur > distancePrev
-          ? Math.max(0, (cell.zeroDistance - distancePrev) / (distanceCur - distancePrev))
-          : 1;
-      const x = player.prevX + (player.x - player.prevX) * u;
-      const y = player.prevY + (player.y - player.prevY) * u;
-      if (Math.hypot(x - cell.x, y - cell.y) <= ENERGY.COLLECT_RADIUS) this.collected += cell.value;
-      // Level with the camera, so it leaves the view either way.
+      const ahead = cell.zeroDistance - distance;
+      if (ahead > speed * catchSeconds(cell.core)) continue;
+      const caught =
+        this.caught === null &&
+        Math.hypot(player.x - cell.x, player.y - cell.y) <= catchRadius(cell.core);
+      if (!caught && ahead > 0) continue;
       this.cells[i] = this.cells[this.cells.length - 1]!;
       this.cells.pop();
-      this.spare.push(cell);
+      if (caught) this.caught = cell;
     }
   }
 }

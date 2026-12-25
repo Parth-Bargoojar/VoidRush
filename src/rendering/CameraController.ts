@@ -52,6 +52,9 @@ export class CameraController {
   private roll = 0;
   private fov: number;
   private shake = 0;
+  /** A momentary widening of the view, in degrees. */
+  private kick = 0;
+  private kickTarget = 0;
   private shakeScale = CAMERA.SHAKE_DEFAULT;
   private baseFov = CAMERA.FOV_BASE;
   private aspect = 16 / 9;
@@ -130,11 +133,18 @@ export class CameraController {
     this.shake = Math.min(1, this.shake + amount * this.shakeScale);
   }
 
+  /** Widens the view for a moment, as a burst of speed would. */
+  addKick(degrees: number): void {
+    if (!this.reducedMotion) this.kickTarget = Math.max(this.kickTarget, degrees * this.shakeScale);
+  }
+
   reset(player: Player): void {
     this.lagX = player.x;
     this.lagY = player.y;
     this.roll = 0;
     this.shake = 0;
+    this.kick = 0;
+    this.kickTarget = 0;
     this.fov = this.baseFov;
   }
 
@@ -171,7 +181,9 @@ export class CameraController {
     );
     this.camera.rotation.set(0, 0, this.roll + (this.noise() - 0.5) * jitter * 0.02);
 
-    const projected = aspectCorrectedFov(this.fov, this.aspect);
+    this.kickTarget = damp(this.kickTarget, 0, CAMERA.KICK_DECAY_TAU, dt);
+    this.kick = damp(this.kick, this.kickTarget, CAMERA.KICK_ATTACK_TAU, dt);
+    const projected = aspectCorrectedFov(this.fov + this.kick, this.aspect);
     if (Math.abs(this.camera.fov - projected) > 1e-4) {
       this.camera.fov = projected;
       this.camera.updateProjectionMatrix();

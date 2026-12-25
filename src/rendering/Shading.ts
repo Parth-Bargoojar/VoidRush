@@ -73,6 +73,8 @@ export const SHARED_UNIFORMS = {
   uAccent: { value: new Color() },
   uBonus: { value: new Color(VISUAL.BONUS_COLOR) },
   uEnergy: { value: new Color(VISUAL.ENERGY_COLOR) },
+  /** The wave a caught energy cell sends down the wall: distance ahead, strength. */
+  uWave: { value: new Vector2(0, 0) },
   /** Fog start and end of the final fade that hides the spawn plane. */
   uFade: { value: new Vector2(RENDER.FOG_NEAR, RENDER.FOG_FAR) },
 };

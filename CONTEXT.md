@@ -1078,9 +1078,20 @@ The game was called VOIDRUSH. CrazyGames already lists a different VOIDRUSH
 
 - **Energy** (`EnergyField`, `EnergyConfig`) is planned with each obstacle from
   its own random stream, so the obstacle course for a seed is exactly what it
-  was before. Trails lead between openings (1 each); one bigger cell (5) can sit
-  off the easy line beside an obstacle, checked passable with
-  `distanceToSolid`. A revive clears the cells ahead.
+  was before. Cells come one at a time, 2 to 3.6 s apart at the least, never in
+  rows. An ordinary cell (2) hangs between obstacles, off the direct line but
+  checked to be in reach; a core (5) sits in an opening near its edge, further
+  out than its catch radius, so the safe middle never collects it. Every fifth
+  catch is a surge (+5). A revive clears the cells ahead and keeps the charge.
+- **A catch happens before the cell reaches the camera** (0.2 s, a core 0.1 s).
+  It used to happen level with the camera, where the cell had already left the
+  view, so nothing could be seen. `Game` reports it through `onEnergy`;
+  `EnergyView` pulls the cell in, bursts it and sends a wave down the hull
+  (`uWave`); `EnergyCounter` flies it to the counter; `AudioEngine.playEnergy`
+  tunes the bell to the music's key and climbs a step per cell.
+  Reduced motion keeps the pull and a glow, and drops the rest.
+- Measured over 45 s: a pilot ignoring energy gets about 4, one going for every
+  cell about 49, and neither crashes for it.
 - **Missions** (`ProgressConfig`, `Progress`): three at a time, nine kinds, each
   with rising targets. Some add up over runs, some must be done in one.
 - **Unlocks** (`Looks`): tunnel themes (four palettes each, held to the same

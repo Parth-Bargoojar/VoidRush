@@ -25,6 +25,7 @@ const INITIAL: HudSnapshot = Object.freeze({
   visualIntensity: 0,
   survivalMultiplier: 1,
   energy: 0,
+  energyCharge: 0,
   events: EMPTY_EVENTS,
 });
 
@@ -85,6 +86,7 @@ export class GameBridge {
       visualIntensity: number;
       survivalMultiplier: number;
       energy: number;
+      energyCharge: number;
     },
     now: number,
   ): boolean {
@@ -124,6 +126,7 @@ export class GameBridge {
       visualIntensity: values.visualIntensity,
       survivalMultiplier: values.survivalMultiplier,
       energy: values.energy,
+      energyCharge: values.energyCharge,
       events:
         this.pending.length === 0
           ? EMPTY_EVENTS

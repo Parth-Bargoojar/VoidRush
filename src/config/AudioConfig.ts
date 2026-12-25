@@ -16,8 +16,11 @@ export type SoundId =
   | 'NEAR_MISS'
   | 'COMBO_UP'
   | 'COLLISION'
-  | 'ENERGY'
-  | 'ENERGY_BIG'
+  | 'ENERGY_PULL'
+  | 'ENERGY_HIT'
+  | 'ENERGY_BELL'
+  | 'ENERGY_SHINE'
+  | 'ENERGY_SURGE'
   | 'REWARD'
   | 'GAME_OVER';
 
@@ -64,13 +67,30 @@ export const SOUNDS: Readonly<Record<SoundId, SoundSpec>> = Object.freeze({
     wave: 'square', freq: 660, freqTo: 1320, gain: 0.1,
     attack: 0.004, duration: 0.22, noise: 0, cutoff: 6000,
   }),
-  ENERGY: Object.freeze({
-    wave: 'sine', freq: 784, freqTo: 1046, gain: 0.07,
-    attack: 0.002, duration: 0.1, noise: 0, cutoff: 7000,
+  /*
+   * A caught energy cell is several of these at once: it is sucked in, lands
+   * with a thump, and rings. The bells have no pitch of their own here; the
+   * engine tunes them to the music's key.
+   */
+  ENERGY_PULL: Object.freeze({
+    wave: 'sine', freq: 180, freqTo: 1250, gain: 0.1,
+    attack: 0.09, duration: 0.19, noise: 0.5, cutoff: 5200,
   }),
-  ENERGY_BIG: Object.freeze({
-    wave: 'triangle', freq: 988, freqTo: 1976, gain: 0.13,
-    attack: 0.002, duration: 0.24, noise: 0, cutoff: 9000,
+  ENERGY_HIT: Object.freeze({
+    wave: 'sine', freq: 210, freqTo: 58, gain: 0.3,
+    attack: 0.002, duration: 0.2, noise: 0.14, cutoff: 1700,
+  }),
+  ENERGY_BELL: Object.freeze({
+    wave: 'triangle', freq: 1, freqTo: 1, gain: 0.2,
+    attack: 0.002, duration: 0.5, noise: 0, cutoff: 7000,
+  }),
+  ENERGY_SHINE: Object.freeze({
+    wave: 'sine', freq: 1, freqTo: 1, gain: 0.085,
+    attack: 0.002, duration: 0.7, noise: 0, cutoff: 12000,
+  }),
+  ENERGY_SURGE: Object.freeze({
+    wave: 'sawtooth', freq: 1, freqTo: 4, gain: 0.1,
+    attack: 0.12, duration: 0.8, noise: 0.5, cutoff: 2600,
   }),
   REWARD: Object.freeze({
     wave: 'triangle', freq: 523, freqTo: 1568, gain: 0.16,
@@ -87,6 +107,13 @@ export const SOUNDS: Readonly<Record<SoundId, SoundSpec>> = Object.freeze({
 });
 
 export const AUDIO = frozen({
+  /**
+   * The bell climbs one step with each cell towards a surge. These are the
+   * semitones that sit in every key the music uses, major or minor.
+   */
+  ENERGY_STEPS: [0, 2, 5, 7, 12],
+  /** The octave the bells play in: from this pitch up to twice it. */
+  ENERGY_BELL_FROM: 520,
   /** Engine hum under the music, tuned to its key. Its filter opens with speed. */
   DRONE_BASE_FREQ: 55,
   DRONE_DETUNE: 7,

@@ -154,6 +154,38 @@ export class AutopilotBot {
   }
 }
 
+/** Flies like the autopilot, but goes for every energy cell on the way. */
+export class EnergyPilot extends AutopilotBot {
+  constructor(seed: number) {
+    super(seed, 0.1, 0, 0);
+  }
+
+  override input(game: Game, out: InputState): InputState {
+    super.input(game, out);
+    let next = Infinity;
+    let tube = false;
+    for (const obstacle of game.world.active) {
+      if (obstacle.state !== 'APPROACHING' || obstacle.z - obstacle.depthHalf > WORLD.CLEAR_Z) continue;
+      if (obstacle.zeroDistance >= next) continue;
+      next = obstacle.zeroDistance;
+      tube = obstacle instanceof SerpentTube;
+    }
+    if (tube && next < game.distance + 5) return out;
+    for (const cell of game.world.energy.cells) {
+      // Only what comes before, or sits in, the next obstacle.
+      if (cell.zeroDistance > next + 0.01) continue;
+      const dx = cell.x - game.player.x;
+      const dy = cell.y - game.player.y;
+      out.left = dx < -0.12;
+      out.right = dx > 0.12;
+      out.down = dy < -0.12;
+      out.up = dy > 0.12;
+      return out;
+    }
+    return out;
+  }
+}
+
 export interface BotRunResult {
   survivedSeconds: number;
   cleared: number;

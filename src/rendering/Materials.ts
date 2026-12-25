@@ -14,7 +14,16 @@
  *   bonus     glowing edge of the harder, better-paid opening
  */
 
-import { AdditiveBlending, Color, DoubleSide, ShaderMaterial, type IUniform } from 'three';
+import {
+  AdditiveBlending,
+  Color,
+  CustomBlending,
+  DoubleSide,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  ShaderMaterial,
+  type IUniform,
+} from 'three';
 import { WORLD } from '../config/GameConfig';
 import { TUNNEL } from '../config/TunnelConfig';
 import { VISUAL } from '../config/VisualConfig';
@@ -222,8 +231,21 @@ void main() {
 }
 `;
 
+/** Light of the wave a caught energy cell sends down the tunnel. */
+const ENERGY_WAVE = /* glsl */ `
+uniform vec3 uEnergy;
+uniform vec2 uWave;
+vec3 energyWave( vec3 p ) {
+  // Sharp at the front, with a tail behind it.
+  float d = -p.z - uWave.x;
+  float w = d > 0.0 ? 3.0 : 26.0;
+  return uEnergy * uWave.y * exp( -sq( d / w ) );
+}
+`;
+
 const HULL_FRAGMENT = /* glsl */ `
 ${FRAGMENT_COMMON}
+${ENERGY_WAVE}
 varying vec3 vPos;
 varying vec3 vNormal;
 varying vec3 vTangent;
@@ -241,7 +263,8 @@ void main() {
     float cell = fract( vWall.x / 6.2832 * 32.0 );
     float w = fwidth( vWall.x / 6.2832 * 32.0 );
     float lamp = smoothstep( 0.03, 0.03 + w + 0.02, min( cell, 1.0 - cell ) );
-    vec3 glow = uLight * ${glslFloat(VISUAL.RING_GLOW)} * mix( 0.12, 1.0, lamp );
+    vec3 wave = energyWave( vPos );
+    vec3 glow = ( uLight * ${glslFloat(VISUAL.RING_GLOW)} * max( 1.0 - dot( wave, vec3( 0.5 ) ), 0.25 ) + wave * 4.0 ) * mix( 0.12, 1.0, lamp );
     gl_FragColor = vec4( applyHaze( glow, vPos, haze ), 1.0 );
     return;
   }
@@ -251,7 +274,7 @@ void main() {
     float lamp = mix( smoothstep( 0.05, 0.06 + w, min( cell, 1.0 - cell ) ), 0.88, smoothstep( 0.2, 0.7, w ) );
     // A slow pulse of brightness runs down the rails.
     float pulse = 0.75 + 0.5 * exp( -sq( ( fract( s / 180.0 + uTime * 0.12 ) - 0.5 ) * 9.0 ) );
-    vec3 glow = uStrip * ${glslFloat(VISUAL.STRIP_GLOW)} * lamp * pulse;
+    vec3 glow = ( uStrip * ${glslFloat(VISUAL.STRIP_GLOW)} * pulse + energyWave( vPos ) * 4.0 ) * lamp;
     gl_FragColor = vec4( applyHaze( glow, vPos, haze ), 1.0 );
     return;
   }
@@ -287,6 +310,8 @@ void main() {
     albedo = mix( albedo, bare, b.y * 0.55 );
     metal = mix( 0.45, 0.95, b.y );
     glow = uStrip * b.z * 2.2 * step( 0.72, hash11( bay + floor( vWall.x * 3.0 ) ) );
+    // The wave washes over the panels and catches in their windows.
+    glow += energyWave( vPos ) * ( 0.10 + 0.25 * b.x * a.b + 1.6 * b.z );
     // Contact shadow where ribs, rings and rails stand on the shell.
     ao *= mix( 0.35, 1.0, smoothstep( 0.8, 3.4, toRib ) ) * mix( 0.5, 1.0, smoothstep( 1.0, 2.6, eighth ) );
   } else if ( part == ${HULL_PART.PIPE}.0 ) {
@@ -414,23 +439,24 @@ void main() {
 
 /**
  * Energy cells: gems turning on the spot, lit from within. iPlace is (x, y,
- * depth, size); a negative size marks a risky cell, which burns brighter.
+ * depth, size); iLook is (glow, spin speed).
  */
 const ENERGY_VERTEX = /* glsl */ `
 uniform float uTime;
 attribute vec4 iPlace;
+attribute vec2 iLook;
 varying vec3 vPos;
 varying vec3 vNormal;
-varying float vRisk;
+varying float vGlow;
 
 void main() {
-  float spin = uTime * 2.6 + iPlace.x * 1.7;
+  float spin = uTime * iLook.y + iPlace.w * 9.0;
   float c = cos( spin );
   float s = sin( spin );
   mat3 turn = mat3( c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c );
-  vPos = turn * position * vec3( 1.0, 1.35, 1.0 ) * abs( iPlace.w ) + iPlace.xyz;
+  vPos = turn * position * vec3( 1.0, 1.35, 1.0 ) * iPlace.w + iPlace.xyz;
   vNormal = turn * normal;
-  vRisk = step( iPlace.w, 0.0 );
+  vGlow = iLook.x;
   gl_Position = projectionMatrix * viewMatrix * vec4( vPos, 1.0 );
 }
 `;
@@ -440,15 +466,65 @@ ${FRAGMENT_COMMON}
 uniform vec3 uEnergy;
 varying vec3 vPos;
 varying vec3 vNormal;
-varying float vRisk;
+varying float vGlow;
 
 void main() {
   vec3 n = normalize( vNormal );
   float facing = max( dot( n, normalize( uCamera - vPos ) ), 0.0 );
-  vec3 hot = mix( uEnergy, vec3( 1.0 ), 0.16 * facing * facing );
-  float glow = mix( ${glslFloat(VISUAL.ENERGY_GLOW)}, ${glslFloat(VISUAL.ENERGY_RISK_GLOW)}, vRisk );
-  vec3 colour = hot * glow * ( 0.35 + 0.85 * facing );
+  vec3 hot = mix( uEnergy, vec3( 1.0 ), 0.3 * pow( facing, 6.0 ) );
+  vec3 colour = hot * vGlow * ( 0.25 + 0.95 * facing );
   gl_FragColor = vec4( applyHaze( colour, vPos, hazeAmount( vPos ) * 0.8 ), 1.0 );
+}
+`;
+
+/**
+ * Light around energy: halos, the rings that close on a cell in reach, and the
+ * burst when one is caught. Camera-facing quads, added to the picture. iPlace
+ * is (x, y, depth, half height), iLook is (kind, brightness, angle, stretch).
+ * Kinds from 2 up also darken what is behind them, so green shows on any paint.
+ */
+const SPARK_VERTEX = /* glsl */ `
+attribute vec4 iPlace;
+attribute vec4 iLook;
+varying vec2 vQuad;
+varying vec2 vKind;
+
+void main() {
+  vQuad = vec2( position.x, position.z * 2.0 - 1.0 );
+  vKind = iLook.xy;
+  vec2 q = vec2( vQuad.x * iLook.w, vQuad.y ) * iPlace.w;
+  float c = cos( iLook.z );
+  float s = sin( iLook.z );
+  vec3 p = iPlace.xyz + vec3( c * q.x - s * q.y, s * q.x + c * q.y, 0.0 );
+  gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 );
+}
+`;
+
+const SPARK_FRAGMENT = /* glsl */ `
+uniform vec3 uEnergy;
+varying vec2 vQuad;
+varying vec2 vKind;
+
+void main() {
+  float r = length( vQuad );
+  float edge = max( 1.0 - r, 0.0 );
+  float shaded = step( 1.5, vKind.x );
+  float light;
+  float white;
+  float shade;
+  if ( vKind.x - 2.0 * shaded < 0.5 ) {
+    // A soft glow with a hot middle.
+    light = edge * edge;
+    white = pow( edge, 5.0 ) * 0.8 * ( 1.0 - shaded );
+    shade = smoothstep( 0.0, 0.55, edge ) * 0.72;
+  } else {
+    // A thin ring.
+    float d = ( r - 0.86 ) / 0.07;
+    light = exp( -d * d ) + 0.10 * edge * step( r, 0.86 );
+    white = 0.15 * light;
+    shade = exp( -d * d * 0.35 ) * 0.7;
+  }
+  gl_FragColor = vec4( ( uEnergy * light + vec3( white ) ) * vKind.y, shade * shaded * min( vKind.y * 2.0, 1.0 ) );
 }
 `;
 
@@ -503,6 +579,18 @@ export const MATERIALS = Object.freeze({
     uniforms: SHARED,
     vertexShader: ENERGY_VERTEX,
     fragmentShader: ENERGY_FRAGMENT,
+  }),
+  spark: new ShaderMaterial({
+    uniforms: { uEnergy: SHARED_UNIFORMS.uEnergy },
+    vertexShader: SPARK_VERTEX,
+    fragmentShader: SPARK_FRAGMENT,
+    // Adds its colour after taking away as much of the picture as its alpha says.
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
   }),
 });
 

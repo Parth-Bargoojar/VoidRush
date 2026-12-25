@@ -15,10 +15,11 @@ import { CAMERA, RENDER, WORLD } from '../config/GameConfig';
 import { streakById } from '../config/Looks';
 import { TUNNEL } from '../config/TunnelConfig';
 import { VISUAL } from '../config/VisualConfig';
-import type { Game } from '../game/Game';
+import type { EnergyPickup, Game } from '../game/Game';
 import { clamp } from '../utils/MathUtils';
 import type { QualityLevel, Settings } from '../types';
 import { CameraController } from './CameraController';
+import { EnergyView } from './EnergyView';
 import { disposeGeometries } from './Geometries';
 import { GpuTimer } from './GpuTimer';
 import { MATERIAL_COUNT, disposeMaterials } from './Materials';
@@ -31,7 +32,7 @@ import {
   wrapDistance,
 } from './Shading';
 import { SurfaceTextures } from './SurfaceTextures';
-import { DustView, EnergyView, ObstacleView, TunnelView } from './WorldView';
+import { DustView, ObstacleView, TunnelView } from './WorldView';
 
 const PIXEL_RATIO: Readonly<Record<QualityLevel, number>> = {
   low: RENDER.PIXEL_RATIO_LOW,
@@ -79,9 +80,9 @@ export class Renderer {
   private readonly tunnelView = new TunnelView();
   private readonly obstacleView = new ObstacleView();
   private readonly dustView = new DustView();
-  private readonly energyView = new EnergyView();
   private readonly post: PostProcessing;
   private readonly reducedMotion = prefersReducedMotion();
+  private readonly energyView = new EnergyView(this.reducedMotion);
 
   private quality: QualityLevel = 'high';
   /** The player's Visual intensity setting, in [0, 1]. */
@@ -154,7 +155,7 @@ export class Renderer {
       this.tunnelView.group,
       this.obstacleView.group,
       this.dustView.mesh,
-      this.energyView.mesh,
+      this.energyView.group,
     );
     this.applyPalette();
 
@@ -219,6 +220,7 @@ export class Renderer {
     this.cameraController.setShakeScale(settings.cameraShake);
     this.post.setBloom(settings.bloom, settings.bloomIntensity);
     this.post.setEffectsIntensity(settings.effectsIntensity);
+    this.energyView.setStrength(settings.effectsIntensity);
     this.visualIntensityScale = clamp(settings.visualIntensity, 0, 1);
   }
 
@@ -264,6 +266,15 @@ export class Renderer {
   /** Drops obstacle mesh assignments, for a restart or a return to the menu. */
   clearObstacles(): void {
     this.obstacleView.clear();
+    this.energyView.clear();
+  }
+
+  /** Shows an energy cell being caught. `time` is the simulation's. */
+  collectEnergy(pickup: Readonly<EnergyPickup>, time: number): void {
+    this.energyView.collect(pickup, time);
+    this.cameraController.addKick(
+      pickup.surge ? VISUAL.ENERGY_SURGE_FOV_KICK : VISUAL.ENERGY_FOV_KICK,
+    );
   }
 
   /* -------------------------------------------------------------- *
@@ -293,13 +304,16 @@ export class Renderer {
       this.energyView.clear();
     } else {
       this.obstacleView.sync(game.world.active, distance, game.time);
-      this.energyView.sync(game.world.energy.cells, distance);
     }
 
     // Settings and Credits opened from the start screen keep its framing; opened
     // from a paused run, the run's own view stays put.
     this.cameraController.update(game.player, game.speed, dt, game.phase === 'IDLE');
     SHARED_UNIFORMS.uCamera.value.copy(this.camera.position);
+    // After the camera has moved, as a caught cell flies to a spot in front of it.
+    if (!menuMode) {
+      this.energyView.sync(game, distance, this.camera.position.x, this.camera.position.y);
+    }
     // [PRD 16 / 17] Effects build with the run, scaled by the player's setting.
     // The menu background stays at the calm opening look.
     this.post.setVisualIntensity(

@@ -1,48 +1,60 @@
 /**
  * TURBINE RUSH — energy cells: the currency collected in flight.
  *
- * Two kinds. Trails of small cells mark the way to the next opening, and a
- * single large cell sometimes sits close to an opening's edge, where taking it
- * is a near miss. Neither is ever needed to survive.
+ * Cells come one at a time. An ordinary cell hangs in the open between two
+ * obstacles, a little off the line the player would fly anyway, so taking it is
+ * a choice. A core sits inside an opening, near its edge, and is only in reach
+ * of a ship that gives up the safe middle. Neither is needed to survive.
+ *
+ * A cell is caught just before the player reaches it, while it is still in
+ * view, which is what lets the catch be seen.
  */
 
 import { frozen } from './frozen';
 
 export const ENERGY = frozen({
-  /** Lateral distance within which passing a cell collects it. */
-  COLLECT_RADIUS: 1.8,
+  /** Flight time between one cell and the next, in seconds. */
+  GAP_SECONDS_MIN: 2,
+  GAP_SECONDS_MAX: 3.6,
+  /** The first cell comes no sooner than this. */
+  FIRST_SECONDS: 3,
 
-  /** Chance that the flight to an obstacle is marked with a trail. */
-  TRAIL_CHANCE: 0.45,
-  TRAIL_MIN: 3,
-  TRAIL_MAX: 5,
-  TRAIL_VALUE: 1,
-  /** Clear distance kept between a trail and the obstacles at its ends. */
-  TRAIL_MARGIN: 4,
-  /** Gaps shorter than this stay empty. */
-  TRAIL_MIN_LENGTH: 10,
+  CELL_VALUE: 2,
+  /** Lateral distance within which a cell is pulled in. */
+  CELL_RADIUS: 1.5,
+  /** How long before the player reaches it a cell can be caught. */
+  CELL_CATCH_SECONDS: 0.2,
+  /** How far a cell sits from the direct line between two openings. */
+  CELL_OFFSET_MIN: 1.7,
+  CELL_OFFSET_MAX: 3.2,
+  /** Where along the gap between obstacles it may hang. */
+  CELL_ALONG_MIN: 0.42,
+  CELL_ALONG_MAX: 0.62,
+  /** Clear distance kept between a cell and the obstacles around it. */
+  CELL_MARGIN: 4,
 
-  /** Chance that an obstacle holds a risky cell, once past the opening seconds. */
-  RISK_CHANCE: 0.22,
-  RISK_VALUE: 5,
-  RISK_FROM_SECONDS: 8,
-  /** Air left between the ship's hull and the obstacle when lined up on the cell. */
-  RISK_CLEARANCE: 0.55,
-  /** Closer to the opening's centre than this is not a risk worth paying for. */
-  RISK_MIN_OFFSET: 1.2,
-  RISK_STEP: 0.1,
-  /** Fraction of the ship's reach a risky cell may ask for. */
-  RISK_REACH: 0.75,
+  /** Chance that a due cell is a core instead, once past the opening seconds. */
+  CORE_CHANCE: 0.4,
+  CORE_FROM_SECONDS: 8,
+  CORE_VALUE: 5,
+  CORE_RADIUS: 1.1,
+  CORE_CATCH_SECONDS: 0.1,
+  /** Air left between the ship's hull and the obstacle when lined up on a core. */
+  CORE_CLEARANCE: 0.55,
+  /** Beyond the catch radius, so the middle of the opening never collects it. */
+  CORE_MIN_OFFSET: 1.4,
+  CORE_STEP: 0.1,
 
-  /** Cells down the middle of a serpent tube. */
-  TUBE_CELLS: 5,
+  /** Fraction of the ship's reach a cell may ask for, on the way in and out. */
+  REACH: 0.7,
+
+  /** Every this many cells sets off a surge, which pays extra. */
+  CHARGE_CELLS: 5,
+  SURGE_VALUE: 5,
 
   /** Hard ceiling on live cells, matching the renderer's instance buffer. */
-  MAX_CELLS: 96,
+  MAX_CELLS: 24,
   /** Drawn sizes. */
-  SIZE: 0.42,
-  RISK_SIZE: 0.72,
-  /** Cells collected within this long of each other raise the pitch. */
-  CHAIN_SECONDS: 0.9,
-  CHAIN_MAX: 8,
+  CELL_SIZE: 0.85,
+  CORE_SIZE: 1.05,
 });
