@@ -12,7 +12,6 @@ import { isDayKey } from '../progress/Daily';
 import {
   createProgress,
   missionTarget,
-  refreshMissions,
   type MissionSlot,
   type Progress,
 } from '../progress/Progress';
@@ -70,19 +69,23 @@ export function normaliseProgress(input: unknown): Progress {
   const daily = field(input, 'daily');
   const day = field(daily, 'day');
 
-  return refreshMissions({
+  const missionDay = field(input, 'missionDay');
+
+  return {
     energy: count(input, 'energy'),
     themes,
     streaks,
     theme: readEnum(input, 'theme', themes, base.theme),
     streak: readEnum(input, 'streak', streaks, base.streak),
     missions,
+    // Without a day (a save from before missions were daily), new ones are dealt.
+    missionDay: isDayKey(missionDay) ? missionDay : null,
     levels,
     next: count(input, 'next') % MISSIONS.length,
     daily: isDayKey(day)
       ? { day, best: count(daily, 'best'), streak: Math.max(1, count(daily, 'streak')) }
       : base.daily,
-  });
+  };
 }
 
 export function loadProgress(): Progress {

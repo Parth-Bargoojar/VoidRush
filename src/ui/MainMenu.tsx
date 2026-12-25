@@ -5,13 +5,14 @@
  * sits beside the tunnel rather than over it (see CameraController).
  */
 
-import { Flame, Info, Maximize, Minimize, Play, Settings, Zap } from 'lucide-react';
+import { Check, ChevronRight, Info, Maximize, Minimize, Play, Settings, Zap } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { currentStreak, dailyOffer, nextUnlock, type Progress } from '../progress/Progress';
 import type { JoystickSide, PersistedStats } from '../types';
 import { formatNumber, formatTime } from '../utils/MathUtils';
 import { InstallAction } from '../pwa/InstallAction';
 import { fullscreenSupported, toggleFullscreen, useFullscreen } from './device';
+import { StreakCount, StreakWeek } from './Streak';
 import { Wordmark } from './Wordmark';
 import { PAUSE_KEY } from '../config/Platform';
 
@@ -31,7 +32,8 @@ interface MainMenuProps {
   side: JoystickSide;
   onPlay: () => void;
   onDaily: () => void;
-  onRewards: () => void;
+  onMissions: () => void;
+  onShop: () => void;
   onSettings: () => void;
   onCredits: () => void;
   onInstallClick: () => void;
@@ -49,7 +51,8 @@ export function MainMenu({
   side,
   onPlay,
   onDaily,
-  onRewards,
+  onMissions,
+  onShop,
   onSettings,
   onCredits,
   onInstallClick,
@@ -58,7 +61,9 @@ export function MainMenu({
   const playRef = useRef<HTMLButtonElement>(null);
   const fullscreen = useFullscreen();
   const streak = currentStreak(progress.daily, today);
-  const flown = dailyOffer(progress.daily, today).flown;
+  const { flown } = dailyOffer(progress.daily, today);
+  const missionsDone = progress.missions.filter((mission) => mission.done).length;
+  const allDone = missionsDone === progress.missions.length;
   const unlock = nextUnlock(progress);
   const canUnlock = unlock !== null && progress.energy >= unlock.price;
 
@@ -104,29 +109,39 @@ export function MainMenu({
             Play
             <Play size={24} strokeWidth={0} fill="currentColor" aria-hidden="true" />
           </button>
-          <div className="menu-links">
-            <button type="button" className="menu-link" onClick={onDaily} onMouseEnter={onHover}>
+          {/* The streak is the way into the daily challenge that keeps it alive. */}
+          <button type="button" className="streak-card" onClick={onDaily} onMouseEnter={onHover}>
+            <span className="streak-card__title">
               Daily challenge
-              {/* Bright while there is still something to do today. */}
-              <span className={flown ? 'menu-link__tag' : 'menu-link__tag menu-link__tag--new'}>
-                {streak > 0 ? (
-                  <>
-                    <Flame size={16} strokeWidth={2.25} aria-hidden="true" />
-                    {streak}
-                    <span className="visually-hidden"> day streak</span>
-                  </>
-                ) : (
-                  'New'
-                )}
+              <ChevronRight size={18} strokeWidth={2.5} aria-hidden="true" />
+            </span>
+            <StreakCount streak={streak} safe={flown}>
+              <StreakWeek streak={streak} />
+            </StreakCount>
+            <span className="streak-card__note">
+              {flown
+                ? `Safe for today. Come back tomorrow for day ${streak + 1}.`
+                : streak > 0
+                  ? `Fly today to make it ${streak + 1}, or lose it at midnight.`
+                  : 'Fly today to start your streak.'}
+            </span>
+          </button>
+          <div className="menu-links">
+            <button type="button" className="menu-link" onClick={onMissions} onMouseEnter={onHover}>
+              Missions
+              <span className={allDone ? 'menu-link__tag menu-link__tag--done' : 'menu-link__tag'}>
+                {allDone && <Check size={16} strokeWidth={3} aria-hidden="true" />}
+                {missionsDone}/{progress.missions.length}
+                <span className="visually-hidden"> done today</span>
               </span>
             </button>
-            <button type="button" className="menu-link" onClick={onRewards} onMouseEnter={onHover}>
-              Rewards
+            <button type="button" className="menu-link" onClick={onShop} onMouseEnter={onHover}>
+              Shop
               <span className={canUnlock ? 'menu-link__tag menu-link__tag--new' : 'menu-link__tag'}>
                 <Zap size={16} strokeWidth={0} fill="currentColor" aria-hidden="true" />
                 {formatNumber(progress.energy)}
                 <span className="visually-hidden">
-                  {canUnlock ? ' energy, enough to unlock something' : ' energy'}
+                  {canUnlock ? ' energy, enough to buy something' : ' energy'}
                 </span>
               </span>
             </button>

@@ -18,11 +18,13 @@ import { Daily } from './ui/Daily';
 import { GameOver } from './ui/GameOver';
 import { HUD } from './ui/HUD';
 import { MainMenu } from './ui/MainMenu';
+import { Missions } from './ui/Missions';
 import { PauseMenu } from './ui/PauseMenu';
-import { Rewards } from './ui/Rewards';
 import { RotateGate } from './ui/RotateGate';
 import { SettingsMenu } from './ui/SettingsMenu';
+import { Shop } from './ui/Shop';
 import { TouchControls } from './ui/TouchControls';
+import { useToday } from './ui/clock';
 import { CalibrationOverlay } from './ui/CalibrationOverlay';
 import { activate, closeTopDialog, cycleTab, navigate } from './ui/gamepadNav';
 import { usePwa } from './pwa/pwa';
@@ -115,7 +117,7 @@ export function App(): JSX.Element {
           if (!calibrating && app.state === 'PAUSED' && resume) resume.click();
           else if (
             !calibrating &&
-            (app.state === 'SETTINGS' || app.state === 'CREDITS' || app.state === 'REWARDS')
+            ['SETTINGS', 'CREDITS', 'MISSIONS', 'SHOP'].includes(app.state)
           ) {
             if (!closeTopDialog()) app.handleEscape();
           } else activate();
@@ -159,6 +161,12 @@ export function App(): JSX.Element {
     app ? app.bridge.getSnapshot : EMPTY_SNAPSHOT,
     app ? app.bridge.getSnapshot : EMPTY_SNAPSHOT,
   );
+
+  // Midnight deals new missions, also to a game left open overnight.
+  const today = useToday();
+  useEffect(() => {
+    appRef.current?.startDay();
+  }, [today]);
 
   const touchDetected = useTouchInput();
   const { updateReady } = usePwa();
@@ -326,7 +334,7 @@ export function App(): JSX.Element {
         <MainMenu
           stats={stats}
           progress={progress}
-          today={app?.today ?? ''}
+          today={today}
           touch={showTouchControls}
           tilt={tiltSteering}
           gamepad={gamepad.connected}
@@ -334,7 +342,8 @@ export function App(): JSX.Element {
           side={settings.joystickSide}
           onPlay={click((instance) => takeOff(instance, 'start'))}
           onDaily={click((instance) => instance.openDaily())}
-          onRewards={click((instance) => instance.openRewards())}
+          onMissions={click((instance) => instance.openMissions())}
+          onShop={click((instance) => instance.openShop())}
           onSettings={click((instance) => instance.openSettings())}
           onCredits={click((instance) => instance.openCredits())}
           onInstallClick={() => appRef.current?.playSound('UI_CLICK')}
@@ -401,15 +410,24 @@ export function App(): JSX.Element {
       {state === 'DAILY' && calibration === null && app && (
         <Daily
           progress={progress}
-          today={app.today}
+          today={today}
           onFly={click((instance) => takeOff(instance, 'daily'))}
           onBack={click((instance) => instance.back())}
           onHover={hover}
         />
       )}
 
-      {state === 'REWARDS' && (
-        <Rewards
+      {state === 'MISSIONS' && (
+        <Missions
+          progress={progress}
+          today={today}
+          onBack={click((instance) => instance.back())}
+          onHover={hover}
+        />
+      )}
+
+      {state === 'SHOP' && (
+        <Shop
           progress={progress}
           onPreview={(kind: LookKind, id: string) => {
             appRef.current?.playSound('UI_CLICK');

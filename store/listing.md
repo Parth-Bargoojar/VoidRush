@@ -19,7 +19,7 @@ A run takes seconds to start and one mistake to end. How long can you last?
 - 12 kinds of obstacles, in a different order every run
 - Three power-ups: shield, magnet and slow motion
 - Near misses and combos that reward daring flying
-- Missions that always give you something to aim for
+- Three new missions every day, and a daily streak to keep alive
 - A daily challenge: one course a day, the same for everyone
 - 5 tunnels and 5 light streaks, 4 of each to unlock with energy you collect
 - Music that speeds up as you do

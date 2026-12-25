@@ -1,5 +1,5 @@
 /**
- * What a player keeps between runs: missions, energy, unlocked looks and the
+ * What a player keeps between runs: the day's missions, energy, unlocked looks and the
  * daily streak, and that a revived or damaged record never cheats them.
  */
 
@@ -8,18 +8,19 @@ import { STREAKS, THEMES } from '../src/config/Looks';
 import { MISSIONS, PROGRESS } from '../src/config/ProgressConfig';
 import { loadProgress, normaliseProgress, saveProgress } from '../src/persistence/ProgressStorage';
 import { setStorageBackend } from '../src/persistence/Storage';
-import { dailySeed, dayKey, daysBetween, isDayKey } from '../src/progress/Daily';
+import { dailySeed, dayKey, daysBetween, isDayKey, minutesLeft } from '../src/progress/Daily';
 import {
   bankRun,
   buyLook,
   createProgress,
   currentStreak,
   dailyOffer,
+  dealMissions,
   equipLook,
   missionTarget,
   missionViews,
   nextUnlock,
-  refreshMissions,
+  streakWeek,
   type MissionRun,
   type Progress,
 } from '../src/progress/Progress';
@@ -28,6 +29,10 @@ const RUN: MissionRun = {
   score: 5000, timeSeconds: 12, maxCombo: 5, obstaclesCleared: 5,
   nearMisses: 1, closeCalls: 0, threads: 0, energy: 7, powers: 0,
 };
+
+const DAY = '2027-01-01';
+const fresh = (): Progress => dealMissions(createProgress(), DAY);
+const kindsOf = (progress: Progress): string[] => progress.missions.map((slot) => slot.kind);
 
 beforeEach(() => {
   const map = new Map<string, string>();
@@ -40,13 +45,13 @@ beforeEach(() => {
 
 describe('missions', () => {
   it('start with three different easy ones', () => {
-    const { missions } = createProgress();
+    const { missions } = fresh();
     expect(missions.map((slot) => slot.kind)).toEqual(['clear', 'energy', 'near']);
     expect(missions.length).toBe(PROGRESS.ACTIVE_MISSIONS);
   });
 
-  it('add up over runs, pay once when done, and are then replaced by harder ones', () => {
-    let progress = bankRun(createProgress(), RUN).progress;
+  it('add up over runs, pay once when done, and stay done for the rest of the day', () => {
+    const progress = bankRun(fresh(), RUN).progress;
     expect(progress.energy).toBe(7);
     expect(missionViews(progress).map((mission) => mission.progress)).toEqual([5, 7, 1]);
 
@@ -57,10 +62,51 @@ describe('missions', () => {
 
     // A finished mission cannot pay again.
     expect(bankRun(after, { ...RUN, nearMisses: 0, energy: 0, obstaclesCleared: 400 }).report.missionReward).toBe(0);
-    progress = refreshMissions(after);
-    expect(progress.missions[0]).toMatchObject({ kind: 'time', progress: 0, done: false });
-    expect(progress.levels.clear).toBe(1);
-    expect(refreshMissions(progress)).toBe(progress);
+    expect(after.levels.clear).toBe(1);
+    expect(dealMissions(after, DAY)).toBe(after);
+  });
+
+  it('are three a day: finishing all of them brings no more until tomorrow', () => {
+    const all = bankRun(fresh(), { ...RUN, obstaclesCleared: 99, energy: 99, nearMisses: 99 }).progress;
+    expect(all.missions.every((slot) => slot.done)).toBe(true);
+    expect(dealMissions(all, DAY)).toBe(all);
+    expect(bankRun(all, { ...RUN, energy: 0, obstaclesCleared: 999 }).report.missionReward).toBe(0);
+
+    const tomorrow = dealMissions(all, '2027-01-02');
+    expect(kindsOf(tomorrow)).toEqual(['time', 'combo', 'thread']);
+    expect(tomorrow.missions.every((slot) => !slot.done && slot.progress === 0)).toBe(true);
+  });
+
+  it('are replaced at the end of the day even when they are not finished', () => {
+    const half = bankRun(fresh(), RUN).progress;
+    const tomorrow = dealMissions(half, '2027-01-02');
+    expect(kindsOf(tomorrow).some((kind) => kindsOf(half).includes(kind))).toBe(false);
+    // Only a finished mission comes back harder.
+    expect(tomorrow.levels).toEqual({});
+    // Days away from the game do not matter, and energy is kept.
+    expect(kindsOf(dealMissions(half, '2027-03-09'))).toEqual(kindsOf(tomorrow));
+    expect(tomorrow.energy).toBe(half.energy);
+  });
+
+  it('keep the same set when a flight west puts the clock a day back', () => {
+    const progress = fresh();
+    expect(dealMissions(progress, '2026-12-31')).toBe(progress);
+    // A clock that was far ahead must not hold them for good.
+    expect(dealMissions({ ...progress, missionDay: '2031-01-01' }, DAY).missionDay).toBe(DAY);
+  });
+
+  it('can all be finished within one day', () => {
+    // Nothing may count days: each is a number of runs, seconds or catches.
+    const daily = MISSIONS.find((mission) => mission.kind === 'daily')!;
+    let progress: Progress = {
+      ...fresh(),
+      missions: [{ kind: 'daily', level: daily.targets.length - 1, progress: 0, done: false }],
+    };
+    for (let i = 0; i < daily.targets.at(-1)!; i += 1) progress = bankRun(progress, RUN, DAY).progress;
+    expect(progress.missions[0]!.done).toBe(true);
+    // An ordinary run does not count as the challenge.
+    const other: Progress = { ...progress, missions: [{ kind: 'daily', level: 0, progress: 0, done: false }] };
+    expect(bankRun(other, RUN).progress.missions[0]!.progress).toBe(0);
   });
 
   it('need single-run goals done in one run', () => {
@@ -75,7 +121,7 @@ describe('missions', () => {
   });
 
   it('count a revived run once', () => {
-    const before = createProgress();
+    const before = fresh();
     bankRun(before, RUN);
     const revived = { ...RUN, energy: 12, obstaclesCleared: 9 };
     const { progress } = bankRun(before, revived);
@@ -83,7 +129,7 @@ describe('missions', () => {
     expect(progress.missions[0]!.progress).toBe(9);
   });
 
-  it('keep coming, all different, however many are done', () => {
+  it('keep coming day after day, all different, however many are done', () => {
     let progress = createProgress();
     const everything: MissionRun = {
       score: 1e7, timeSeconds: 1e4, maxCombo: 1e4, obstaclesCleared: 1e4,
@@ -92,13 +138,13 @@ describe('missions', () => {
     const seen = new Set<string>();
     for (let day = 1; day <= 60; day += 1) {
       const key = new Date(Date.UTC(2027, 0, day)).toISOString().slice(0, 10);
-      progress = refreshMissions(bankRun(progress, everything, key).progress);
-      const kinds = progress.missions.map((slot) => slot.kind);
-      expect(new Set(kinds).size).toBe(PROGRESS.ACTIVE_MISSIONS);
+      progress = dealMissions(progress, key);
+      expect(new Set(kindsOf(progress)).size).toBe(PROGRESS.ACTIVE_MISSIONS);
       for (const slot of progress.missions) {
         seen.add(slot.kind);
         expect(missionTarget(slot)).toBeGreaterThan(0);
       }
+      progress = bankRun(progress, everything, key).progress;
     }
     expect(seen.size).toBe(MISSIONS.length);
   });
@@ -146,6 +192,21 @@ describe('daily challenge', () => {
     expect(back.progress.daily).toEqual(progress.daily);
   });
 
+  it('shows seven days of streak with the next one always open', () => {
+    const days = (streak: number) => streakWeek(streak).map(({ day }) => day);
+    const lit = (streak: number) => streakWeek(streak).filter(({ on }) => on).length;
+    expect(days(0)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(days(6)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(days(12)).toEqual([7, 8, 9, 10, 11, 12, 13]);
+    expect([0, 4, 6, 7, 12].map(lit)).toEqual([0, 4, 6, 6, 6]);
+  });
+
+  it('counts the minutes to the local midnight', () => {
+    expect(minutesLeft(new Date(2026, 11, 31, 22, 30))).toBe(90);
+    expect(minutesLeft(new Date(2026, 11, 31, 23, 59, 59))).toBe(1);
+    expect(minutesLeft(new Date(2026, 11, 31, 12, 0))).toBe(720);
+  });
+
   it('caps the reward', () => {
     const daily = { day: '2027-01-05', best: 1, streak: 400 };
     expect(dailyOffer(daily, '2027-01-06').reward).toBe(100);
@@ -177,8 +238,8 @@ describe('unlocks', () => {
 
 describe('progress storage', () => {
   it('survives a round trip', () => {
-    let progress = bankRun({ ...createProgress(), energy: 500 }, RUN, '2027-01-01').progress;
-    progress = refreshMissions(buyLook(progress, 'streak', 'sparks')!);
+    let progress = bankRun({ ...fresh(), energy: 500 }, RUN, DAY).progress;
+    progress = buyLook(progress, 'streak', 'sparks')!;
     saveProgress(progress);
     expect(loadProgress()).toEqual(progress);
   });
@@ -187,7 +248,7 @@ describe('progress storage', () => {
     for (const junk of [null, 5, 'x', [], {}, { missions: 'x', daily: 7, levels: [] }]) {
       expect(normaliseProgress(junk)).toEqual(createProgress());
     }
-    const repaired = normaliseProgress({
+    const read = normaliseProgress({
       energy: -5,
       themes: ['ember', 'hacked'],
       theme: 'neon',
@@ -196,12 +257,14 @@ describe('progress storage', () => {
       daily: { day: 'yesterday', best: 3, streak: 9 },
       next: 1e6,
     });
+    expect(read.missions).toEqual([{ kind: 'clear', level: 1, progress: 50, done: false }]);
+    expect(read.missionDay).toBeNull();
+    const repaired = dealMissions(read, DAY);
     expect(repaired.energy).toBe(0);
     expect(repaired.themes).toEqual(['spectrum', 'ember']);
     // Not owned, so not worn.
     expect(repaired.theme).toBe('spectrum');
     expect(repaired.streak).toBe('dust');
-    expect(repaired.missions[0]).toMatchObject({ kind: 'clear', level: 1, progress: 50 });
     expect(new Set(repaired.missions.map((slot) => slot.kind)).size).toBe(3);
     expect(repaired.daily.day).toBeNull();
   });

@@ -1,9 +1,9 @@
 /**
- * TURBINE RUSH — rewards verification.
+ * TURBINE RUSH — progress verification.
  *
  * Drives the built website through everything that carries over between runs:
- * collecting energy, missions, the results screen, unlocking and wearing a
- * look, and the daily challenge with its streak. Each at a desktop size, at
+ * collecting energy, the day's missions, the results screen, buying and wearing
+ * a look in the shop, and the daily challenge with its streak. Each at a desktop size, at
  * CrazyGames' smallest and on a phone on its side, with screenshots.
  * Run `npm run e2e:progress`; add `crazygames` to check that build instead.
  */
@@ -31,6 +31,7 @@ type Stored = {
   themes: string[];
   streak: string;
   missions: Array<{ kind: string; progress: number; done: boolean }>;
+  missionDay: string | null;
   daily: { day: string | null; best: number; streak: number };
 };
 
@@ -146,12 +147,13 @@ async function play(browser: Browser, size: Size): Promise<void> {
   check(saved.missions.some((slot) => slot.progress > 0), 'missions moved on');
   await shoot('results');
 
-  /* ---- rewards ----------------------------------------------------- */
+  /* ---- the day's missions ------------------------------------------- */
   await press(/main menu/i);
   await reached(page, 'MENU');
   await page.evaluate(`(() => {
     const p = JSON.parse(localStorage.getItem('voidrush-progress'));
     p.energy = 230;
+    for (const slot of p.missions) slot.done = true;
     p.daily = { day: '${day(-1)}', best: 900, streak: 3 };
     localStorage.setItem('voidrush-progress', JSON.stringify(p));
     localStorage.setItem('voidrush-stats', JSON.stringify({ bestScore: 20000, bestTime: 30, bestCombo: 9, bestSpeed: 50, totalRuns: 4, totalObstaclesPassed: 9, totalNearMisses: 3 }));
@@ -159,19 +161,43 @@ async function play(browser: Browser, size: Size): Promise<void> {
   await page.reload();
   await reached(page, 'MENU');
   await shoot('menu-returning');
-  await press(/^rewards/i);
-  await reached(page, 'REWARDS');
-  await shoot('missions', false);
-  await page.getByRole('tab', { name: /tunnels/i }).click();
+  check((await page.locator('.streak-card .streak__number').textContent()) === '3', 'the menu shows the streak');
+  await press(/^missions/i);
+  await reached(page, 'MISSIONS');
+  check((await page.locator('.mission--done').count()) === 3, 'finished missions stay for the day');
+  check(await page.getByText(/^new missions in /i).isVisible(), 'and it says when new ones come');
+  await shoot('missions');
+  await press(/^back$/i);
+  await reached(page, 'MENU');
+  const finished = (await stored(page)).missions.map((slot) => slot.kind);
+  // The same save, opened a day later.
+  await page.evaluate(`(() => {
+    const p = JSON.parse(localStorage.getItem('voidrush-progress'));
+    p.missionDay = '${day(-1)}';
+    localStorage.setItem('voidrush-progress', JSON.stringify(p));
+  })()`);
+  await page.reload();
+  await reached(page, 'MENU');
+  saved = await stored(page);
+  check(
+    saved.missionDay === day(0) &&
+      saved.missions.length === 3 &&
+      saved.missions.every((slot) => !slot.done && !finished.includes(slot.kind)),
+    `the next day brings three others (${saved.missions.map((slot) => slot.kind).join(', ')})`,
+  );
+
+  /* ---- shop --------------------------------------------------------- */
+  await press(/^shop/i);
+  await reached(page, 'SHOP');
   await press(/^neon/i);
   check(await page.getByRole('button', { name: /more needed/i }).isDisabled(), 'a look that costs too much cannot be bought');
   await shoot('tunnels-neon', false);
   check((await stored(page)).theme === 'spectrum', 'trying a tunnel on does not buy it');
   await press(/^ember/i);
-  await press(/^unlock/i);
+  await press(/^buy/i);
   saved = await stored(page);
   check(saved.energy === 30 && saved.theme === 'ember', `Ember bought for 200 and put on (${saved.energy} left)`);
-  await page.getByRole('tab', { name: /streaks/i }).click();
+  await page.getByRole('tab', { name: /light streaks/i }).click();
   await press(/^prism/i);
   await shoot('streaks-prism', false);
   await press(/^back$/i);
@@ -192,6 +218,7 @@ async function play(browser: Browser, size: Size): Promise<void> {
   check((await diag(page)).canRevive === 0, 'no revive in the challenge');
   saved = await stored(page);
   check(saved.daily.day === day(0) && saved.daily.streak === 4, `the streak grows (${saved.daily.streak})`);
+  check((await page.locator('.results-streak .streak__number').textContent()) === '4', 'the results show it, large');
   await shoot('daily-results');
   await press(/restart/i);
   await reached(page, 'PLAYING');
@@ -212,7 +239,7 @@ async function play(browser: Browser, size: Size): Promise<void> {
 async function main(): Promise<void> {
   await rm(OUT_DIR, { recursive: true, force: true });
   await mkdir(OUT_DIR, { recursive: true });
-  console.info('TURBINE RUSH rewards verification\n');
+  console.info('TURBINE RUSH progress verification\n');
   const server = await preview({
     ...(CRAZYGAMES ? { mode: 'crazygames' } : {}),
     preview: { port: PORT, strictPort: true, open: false },
@@ -241,7 +268,7 @@ async function main(): Promise<void> {
     console.error(`\n  ${failures.length} check(s) failed\n  ${failures.join('\n  ')}`);
     process.exitCode = 1;
   } else {
-    console.info('\n  all rewards checks passed');
+    console.info('\n  all progress checks passed');
   }
 }
 

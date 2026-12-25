@@ -1,4 +1,4 @@
-/** The three missions in hand, each with its progress and what it pays. */
+/** The day's three missions, each with its progress and what it pays. */
 
 import { Check, Zap } from 'lucide-react';
 import type { MissionView } from '../progress/Progress';

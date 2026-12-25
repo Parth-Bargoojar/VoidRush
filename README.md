@@ -34,10 +34,10 @@
 - 🧪 **Inspect any archetype in development:** run `npm run dev` and open `/?archetype=SERPENT` (any type name) to make every obstacle that archetype. Ignored in production builds.
 - ⚡ **Combo & Near-Miss Mechanics:** Precision reward system with proximity-based near-miss detection (+250 to +1,000 pts) and combo multipliers.
 - ❤️ **One Revive per Run:** Crash after 10 seconds or more and you can carry on once, keeping your score and speed.
-- 🔋 **Energy & Unlocks:** Steer for the green energy cells: they are pulled in, burst and fly to your counter. The big cores sit close to an obstacle's edge, and every fifth catch sets off a surge that pays extra. Spend energy on 4 extra tunnel themes and 4 light-streak styles, which can be tried on before buying. Looks only, never an advantage.
+- 🔋 **Energy & Unlocks:** Steer for the green energy cells: they are pulled in, burst and fly to your counter. The big cores sit close to an obstacle's edge, and every fifth catch sets off a surge that pays extra. Spend energy in the Shop on 4 extra tunnel themes and 4 light-streak styles, which can be tried on before buying. Looks only, never an advantage.
 - 🛡️ **Power-Ups:** Fly through a round badge to use it. The shield takes one crash and smashes the obstacle, the magnet pulls in all the energy ahead at double value for 10 seconds, and slow motion slows the tunnel but not your steering for 5 seconds.
-- 🎯 **Missions:** Three small goals at a time, so short runs still earn something. Finished ones are replaced with harder ones that pay more.
-- 📅 **Daily Challenge:** One course a day, the same for everyone, with a streak that raises the reward for each day in a row.
+- 🎯 **Missions:** Three goals a day, and three new ones at midnight, finished or not. Each kind gets harder and pays more every time you complete it.
+- 📅 **Daily Challenge:** One course a day, the same for everyone, with a big streak on the start screen that raises the reward for each day in a row.
 - 💡 **Realistic Lighting:** Worn paint, bare steel and glowing edges lit by the tunnel's own lamps, with reflections, HDR bloom, filmic tone mapping and real anti-aliasing. Quality steps down by itself if a device's graphics card can't keep up.
 - 🎨 **Dynamic Visual Palettes:** Seamless color transitions across 4 difficulty tiers: *Intro* (Deep Navy & Amber), *Build* (Cyan & Crimson), *Intense* (Magenta & Violet), and *Overload* (Red Warning).
 - 🔊 **Four-Theme Soundtrack:** Four original electronic themes, a new one every run. The beat gets faster and new instruments join as you speed up. All music and sound effects are synthesised live with the browser's Web Audio API.
@@ -124,7 +124,7 @@ The joystick is the default on phones and tablets. It is analog: a half-pushed s
    npm run e2e          # desktop browser pass (builds first)
    npm run e2e:mobile   # emulated phone: tilt, permission, calibration, fallbacks
    npm run e2e:crazygames  # the CrazyGames build, embedded in another page
-   npm run e2e:progress    # energy, missions, unlocks and the daily challenge
+   npm run e2e:progress    # energy, daily missions, the shop and the streak
    ```
 
 5. **Build for production:**

@@ -8,13 +8,14 @@
  * during the fade must not throw them back to the main menu.
  */
 
-import { Flame, HeartPulse, Home, RotateCcw, Trophy, Zap } from 'lucide-react';
+import { HeartPulse, Home, RotateCcw, Trophy, Zap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { nextUnlock, type Progress, type RunReport } from '../progress/Progress';
 import type { RunStats } from '../types';
 import { formatNumber, formatTime } from '../utils/MathUtils';
 import { MissionList } from './MissionList';
 import { Modal } from './Modal';
+import { StreakCount, StreakWeek } from './Streak';
 
 /** Matches the results fade-in, so the buttons arm as the panel settles. */
 const ARM_DELAY_MS = 450;
@@ -66,6 +67,7 @@ export function GameOver({
   const isBest = run.score > target;
   const earned = report.collected + report.missionReward + report.dailyReward;
   const unlock = nextUnlock(progress);
+  const allDone = report.missions.every((mission) => mission.done);
 
   return (
     <Modal
@@ -166,23 +168,28 @@ export function GameOver({
         </div>
 
         <div className="results__rewards">
+          {daily && (
+            <div className="results-streak">
+              <StreakCount streak={daily.streak} safe>
+                <StreakWeek streak={daily.streak} />
+              </StreakCount>
+            </div>
+          )}
           <p className="balance">
             <Zap size={20} strokeWidth={0} fill="currentColor" aria-hidden="true" />
             <strong>+{formatNumber(earned)}</strong> energy
-            {daily && (
-              <span className="balance__streak">
-                <Flame size={16} strokeWidth={2.25} aria-hidden="true" />
-                {daily.streak}-day streak
-              </span>
-            )}
           </p>
           <MissionList missions={report.missions} />
-          {unlock && (
-            <p className="results__next">
-              {progress.energy >= unlock.price
-                ? `You can unlock ${unlock.name} in Rewards.`
-                : `${formatNumber(unlock.price - progress.energy)} energy to unlock ${unlock.name}`}
-            </p>
+          {allDone ? (
+            <p className="results__next">All three done. New missions tomorrow.</p>
+          ) : (
+            unlock && (
+              <p className="results__next">
+                {progress.energy >= unlock.price
+                  ? `You can buy ${unlock.name} in the Shop.`
+                  : `${formatNumber(unlock.price - progress.energy)} more energy buys ${unlock.name}`}
+              </p>
+            )
           )}
         </div>
       </div>

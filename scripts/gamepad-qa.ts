@@ -205,9 +205,17 @@ async function main(): Promise<void> {
       'controller focus ring is enabled',
     );
     await shoot(page, '01-menu-focus');
-    for (const next of ['Rewards', 'Settings', 'Credits']) {
-      await tap(page, DOWN);
-      check((await focusedText(page)).startsWith(next), `D-pad down moves on to ${next}`);
+    // The links below are two by two.
+    for (const [button, way, next] of [
+      [DOWN, 'down', 'Missions'],
+      [RIGHT, 'right', 'Shop'],
+      [LEFT, 'left', 'Missions'],
+      [DOWN, 'down', 'Settings'],
+      [RIGHT, 'right', 'Credits'],
+    ] as const) {
+      await tap(page, button);
+      const got = await focusedText(page);
+      check(got.startsWith(next), `D-pad ${way} moves on to ${next} (got "${got}")`);
     }
     await tap(page, A);
     check(await waitState(page, 'CREDITS'), 'A opens Credits');

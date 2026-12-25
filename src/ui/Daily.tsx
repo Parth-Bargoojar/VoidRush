@@ -3,12 +3,13 @@
  * rules before the first flight and shows the streak it keeps alive.
  */
 
-import { ArrowLeft, CalendarDays, Flame, Play, Zap } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Clock, Play, Zap } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { PROGRESS } from '../config/ProgressConfig';
 import { currentStreak, dailyBest, dailyOffer, type Progress } from '../progress/Progress';
 import { formatNumber } from '../utils/MathUtils';
+import { dateLabel, useTimeLeft } from './clock';
 import { Modal } from './Modal';
+import { StreakCount, StreakWeek } from './Streak';
 
 interface DailyProps {
   progress: Progress;
@@ -19,21 +20,13 @@ interface DailyProps {
   onHover: () => void;
 }
 
-function dateLabel(day: string): string {
-  // Midday, so no time zone can move it to a neighbouring date.
-  return new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  });
-}
-
 export function Daily({ progress, today, onFly, onBack, onHover }: DailyProps): JSX.Element {
   const flyRef = useRef<HTMLButtonElement>(null);
   const { daily } = progress;
   const streak = currentStreak(daily, today);
   const offer = dailyOffer(daily, today);
   const best = dailyBest(daily, today);
+  const timeLeft = useTimeLeft();
 
   useEffect(() => {
     flyRef.current?.focus({ preventScroll: true });
@@ -71,34 +64,24 @@ export function Daily({ progress, today, onFly, onBack, onHover }: DailyProps): 
         </div>
       }
     >
-      <div className="daily-grid">
-        <div className="stat">
-          <span className="stat__label">Streak</span>
-          <span className="stat__value stat__value--icon">
-            <Flame size={20} strokeWidth={2.25} aria-hidden="true" />
-            {streak} {streak === 1 ? 'day' : 'days'}
+      <div className="daily-streak">
+        <StreakCount streak={streak} safe={offer.flown}>
+          <span className="streak__note">
+            {offer.flown
+              ? 'Safe for today'
+              : streak > 0
+                ? `Fly in the next ${timeLeft} to keep it`
+                : 'Fly today to start one'}
           </span>
-        </div>
-        <div className="stat">
-          <span className="stat__label">Best today</span>
-          <span className="stat__value">{best > 0 ? formatNumber(best) : 'Not flown'}</span>
-        </div>
+        </StreakCount>
+        <StreakWeek streak={streak} numbered />
       </div>
-
-      {/* A week of streak, filled up to where it stands. */}
-      <ol className="streak" aria-hidden="true">
-        {Array.from({ length: PROGRESS.DAILY_REWARD_MAX_DAYS }, (_, i) => (
-          <li key={i} className={i < streak ? 'streak__day streak__day--on' : 'streak__day'}>
-            {i + 1}
-          </li>
-        ))}
-      </ol>
 
       <p className="daily-reward">
         {offer.flown ? (
           <>
             <CalendarDays size={18} strokeWidth={2} aria-hidden="true" />
-            Streak safe. Fly again to raise today&apos;s best, or come back tomorrow for a new course.
+            Come back tomorrow for day {streak + 1}, or fly again to beat today&apos;s best.
           </>
         ) : (
           <>
@@ -107,6 +90,16 @@ export function Daily({ progress, today, onFly, onBack, onHover }: DailyProps): 
             {streak > 0 ? ` and a ${offer.streak}-day streak.` : '. The reward grows every day in a row.'}
           </>
         )}
+      </p>
+
+      <p className="daily-best">
+        <span>
+          Best today <strong>{best > 0 ? formatNumber(best) : 'Not flown'}</strong>
+        </span>
+        <span>
+          <Clock size={16} strokeWidth={2.25} aria-hidden="true" />
+          New course in {timeLeft}
+        </span>
       </p>
 
       <p className="tip">

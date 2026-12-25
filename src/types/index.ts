@@ -283,7 +283,8 @@ export type GameState =
   | 'SETTINGS'
   | 'CREDITS'
   | 'DAILY'
-  | 'REWARDS';
+  | 'MISSIONS'
+  | 'SHOP';
 
 /** Engine-internal run phase. Distinct from the app-level GameState. */
 export type RunPhase = 'IDLE' | 'FLYING' | 'IMPACT' | 'ENDED';

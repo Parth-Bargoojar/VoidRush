@@ -19,7 +19,8 @@ export type GameAction =
   | 'OPEN_SETTINGS'
   | 'OPEN_CREDITS'
   | 'OPEN_DAILY'
-  | 'OPEN_REWARDS'
+  | 'OPEN_MISSIONS'
+  | 'OPEN_SHOP'
   | 'BACK';
 
 /** Screens that remember where they were opened from. */
@@ -27,7 +28,8 @@ const OVERLAY_STATES: ReadonlySet<GameState> = new Set<GameState>([
   'SETTINGS',
   'CREDITS',
   'DAILY',
-  'REWARDS',
+  'MISSIONS',
+  'SHOP',
 ]);
 
 const TRANSITIONS: Readonly<Record<GameState, Partial<Record<GameAction, GameState>>>> =
@@ -37,7 +39,8 @@ const TRANSITIONS: Readonly<Record<GameState, Partial<Record<GameAction, GameSta
       OPEN_SETTINGS: 'SETTINGS',
       OPEN_CREDITS: 'CREDITS',
       OPEN_DAILY: 'DAILY',
-      OPEN_REWARDS: 'REWARDS',
+      OPEN_MISSIONS: 'MISSIONS',
+      OPEN_SHOP: 'SHOP',
     },
     PLAYING: { PAUSE: 'PAUSED', DIE: 'GAME_OVER' },
     PAUSED: {
@@ -50,7 +53,8 @@ const TRANSITIONS: Readonly<Record<GameState, Partial<Record<GameAction, GameSta
     SETTINGS: { BACK: 'MENU', MAIN_MENU: 'MENU' },
     CREDITS: { BACK: 'MENU', MAIN_MENU: 'MENU' },
     DAILY: { PLAY: 'PLAYING', BACK: 'MENU', MAIN_MENU: 'MENU' },
-    REWARDS: { BACK: 'MENU', MAIN_MENU: 'MENU' },
+    MISSIONS: { BACK: 'MENU', MAIN_MENU: 'MENU' },
+    SHOP: { BACK: 'MENU', MAIN_MENU: 'MENU' },
   });
 
 export class IllegalTransitionError extends Error {

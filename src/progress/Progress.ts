@@ -1,6 +1,7 @@
 /**
  * TURBINE RUSH — everything a player keeps between runs apart from settings and
- * lifetime statistics: energy, unlocked looks, missions and the daily streak.
+ * lifetime statistics: energy, unlocked looks, the day's missions and the daily
+ * streak.
  *
  * Pure functions over an immutable value. A run is always banked onto the
  * progress from before it started, so banking the same run again after a
@@ -18,7 +19,7 @@ export interface MissionSlot {
   readonly level: number;
   /** Progress from finished runs. */
   readonly progress: number;
-  /** Completed and paid; replaced before the next run. */
+  /** Completed and paid. It stays, ticked off, until the day is over. */
   readonly done: boolean;
 }
 
@@ -38,6 +39,8 @@ export interface Progress {
   readonly theme: string;
   readonly streak: string;
   readonly missions: readonly MissionSlot[];
+  /** The day they were dealt for, or null before the first. */
+  readonly missionDay: string | null;
   /** How many times each kind has been completed. */
   readonly levels: Readonly<Partial<Record<MissionKind, number>>>;
   /** Index into MISSIONS of the next kind to hand out. */
@@ -87,45 +90,45 @@ export function missionReward(level: number): number {
   return at(PROGRESS.MISSION_REWARDS, level);
 }
 
-/** Hands out missions until every slot holds one that is still to be done. */
-export function refreshMissions(progress: Progress): Progress {
-  if (progress.missions.length === PROGRESS.ACTIVE_MISSIONS && !progress.missions.some((slot) => slot.done)) {
-    return progress;
+/**
+ * Deals the day's three missions, and changes nothing if they are already out.
+ * Finished or not, yesterday's go. The kinds take turns, so none comes back the
+ * next day. A clock one day back (a flight west, usually) keeps the set it has.
+ */
+export function dealMissions(progress: Progress, today: string): Progress {
+  if (progress.missionDay !== null && progress.missions.length === PROGRESS.ACTIVE_MISSIONS) {
+    const days = daysBetween(progress.missionDay, today);
+    if (days === 0 || days === -1) return progress;
   }
-  const slots: Array<MissionSlot | null> = Array.from(
-    { length: PROGRESS.ACTIVE_MISSIONS },
-    (_, i) => {
-      const slot = progress.missions[i];
-      return slot && !slot.done ? slot : null;
-    },
-  );
-  let next = progress.next;
-  for (let i = 0; i < slots.length; i += 1) {
-    if (slots[i]) continue;
-    // More kinds than slots, so this always finds one.
-    while (slots.some((slot) => slot?.kind === MISSIONS[next % MISSIONS.length]!.kind)) next += 1;
-    const { kind } = MISSIONS[next % MISSIONS.length]!;
-    slots[i] = { kind, level: progress.levels[kind] ?? 0, progress: 0, done: false };
-    next += 1;
-  }
-  return { ...progress, missions: slots as MissionSlot[], next: next % MISSIONS.length };
+  const missions = Array.from({ length: PROGRESS.ACTIVE_MISSIONS }, (_, i): MissionSlot => {
+    const { kind } = MISSIONS[(progress.next + i) % MISSIONS.length]!;
+    return { kind, level: progress.levels[kind] ?? 0, progress: 0, done: false };
+  });
+  return {
+    ...progress,
+    missions,
+    missionDay: today,
+    next: (progress.next + PROGRESS.ACTIVE_MISSIONS) % MISSIONS.length,
+  };
 }
 
+/** A new player's progress. The first missions are dealt with the first day. */
 export function createProgress(): Progress {
-  return refreshMissions({
+  return {
     energy: 0,
     themes: [THEMES[0]!.id],
     streaks: [STREAKS[0]!.id],
     theme: THEMES[0]!.id,
     streak: STREAKS[0]!.id,
     missions: [],
+    missionDay: null,
     levels: {},
     next: 0,
     daily: { day: null, best: 0, streak: 0 },
-  });
+  };
 }
 
-function runValue(kind: MissionKind, run: MissionRun, newDay: boolean): number {
+function runValue(kind: MissionKind, run: MissionRun, daily: boolean): number {
   switch (kind) {
     case 'clear':
       return run.obstaclesCleared;
@@ -146,14 +149,14 @@ function runValue(kind: MissionKind, run: MissionRun, newDay: boolean): number {
     case 'power':
       return run.powers;
     case 'daily':
-      return newDay ? 1 : 0;
+      return daily ? 1 : 0;
   }
 }
 
-/** A mission's progress with the given run added. */
-export function missionProgress(slot: MissionSlot, run: MissionRun | null, newDay = false): number {
+/** A mission's progress with the given run added. `daily` is a finished daily challenge. */
+export function missionProgress(slot: MissionSlot, run: MissionRun | null, daily = false): number {
   if (!run || slot.done) return slot.progress;
-  const value = runValue(slot.kind, run, newDay);
+  const value = runValue(slot.kind, run, daily);
   return specOf(slot.kind).counts === 'total' ? slot.progress + value : Math.max(slot.progress, value);
 }
 
@@ -171,6 +174,15 @@ export function missionViews(progress: Progress, run: MissionRun | null = null):
       done: slot.done || value >= target,
     };
   });
+}
+
+/**
+ * The seven days of the streak a screen shows: the first week, then the latest
+ * days. The last one is always still to come, so there is always a next step.
+ */
+export function streakWeek(streak: number): Array<{ day: number; on: boolean }> {
+  const first = Math.max(1, streak - 5);
+  return Array.from({ length: 7 }, (_, i) => ({ day: first + i, on: first + i <= streak }));
 }
 
 export function dailyRewardFor(streak: number): number {
@@ -214,7 +226,7 @@ export function bankRun(
   const missions = before.missions.map((slot): MissionSlot => {
     if (slot.done) return slot;
     const target = missionTarget(slot);
-    const value = Math.min(target, missionProgress(slot, run, newDay));
+    const value = Math.min(target, missionProgress(slot, run, day !== null));
     if (value < target) return { ...slot, progress: value };
     missionPay += missionReward(slot.level);
     levels[slot.kind] = slot.level + 1;

@@ -942,7 +942,8 @@ body[data-input='gamepad'] .menu-link:focus {
   top: 0;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   margin-bottom: var(--space-6);
   background: var(--panel);
   border-bottom: 1px solid var(--color-line);
@@ -1991,7 +1992,7 @@ code {
 }
 
 /* ------------------------------------------------------------------ *
- * Energy, missions, rewards and the daily challenge
+ * Energy, missions, the shop, the streak and the daily challenge
  * ------------------------------------------------------------------ */
 
 .meter {
@@ -2038,15 +2039,6 @@ code {
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--color-white);
-}
-
-.balance__streak {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  font-weight: 700;
-  color: var(--color-warning);
 }
 
 .missions {
@@ -2106,7 +2098,31 @@ code {
   color: var(--color-success);
 }
 
-.modal--rewards .tip {
+.missions-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  margin: 0 0 var(--space-3);
+  font-size: 15px;
+  color: #c6d2e0;
+}
+
+.missions-day strong {
+  font-size: 18px;
+  color: var(--color-white);
+}
+
+.missions-day span,
+.daily-best span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.modal--missions .tip {
   margin-top: var(--space-4);
 }
 
@@ -2167,46 +2183,238 @@ code {
   color: #b3bfcd;
 }
 
-.daily-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-2);
-}
-
-.stat__value--icon {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.stat__value--icon svg {
-  color: var(--color-warning);
-}
-
+/* The flame and the number are sized together, from --streak-size. */
 .streak {
+  --streak-size: 72px;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--streak-size) * 0.14);
+  min-width: 0;
+  text-align: left;
+}
+
+.streak__flame {
+  flex: none;
+  height: var(--streak-size);
+  overflow: visible;
+}
+
+.streak__fire {
+  fill: var(--color-streak);
+}
+
+.streak__core {
+  fill: var(--color-warning);
+  transform-origin: 12px 20.6px;
+}
+
+.streak[data-flame='lit'] .streak__flame {
+  filter: drop-shadow(0 0 calc(var(--streak-size) * 0.2) rgba(255, 138, 42, 0.65));
+}
+
+.streak[data-flame='lit'] .streak__core {
+  animation: flame 1.4s ease-in-out infinite alternate;
+}
+
+/* Today's flight is still to come: only embers at the heart. */
+.streak[data-flame='low'] .streak__fire {
+  fill: rgba(255, 138, 42, 0.28);
+  stroke: var(--color-streak);
+  stroke-width: 1;
+}
+
+.streak[data-flame='low'] .streak__core {
+  animation: flame 0.9s ease-in-out infinite alternate;
+}
+
+.streak[data-flame='out'] .streak__fire {
+  fill: #3a4452;
+}
+
+.streak[data-flame='out'] .streak__core {
+  fill: #566171;
+}
+
+@keyframes flame {
+  from {
+    transform: scale(0.86, 0.8);
+  }
+  to {
+    transform: scale(1.04, 1.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streak .streak__core {
+    animation: none;
+  }
+}
+
+.streak__number {
+  font-size: var(--streak-size);
+  font-weight: 800;
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-white);
+}
+
+.streak__side {
+  display: grid;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  margin-left: calc(var(--streak-size) * 0.06);
+}
+
+.streak__label {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--color-white);
+}
+
+.streak__note {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #c6d2e0;
+}
+
+.week {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 6px;
-  margin: var(--space-3) 0;
-  padding: 0;
-  list-style: none;
+  gap: 4px;
 }
 
-.streak__day {
+.week__day {
+  height: 7px;
+  border-radius: var(--radius-xs);
+  background: rgba(190, 212, 240, 0.18);
+}
+
+.week__day--on {
+  background: var(--color-streak);
+}
+
+.week--numbered {
+  gap: 6px;
+}
+
+.week--numbered .week__day {
   display: grid;
   place-items: center;
-  height: 34px;
-  font-size: 13px;
-  font-weight: 700;
+  height: 38px;
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
   color: #9fadbd;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
+  background: transparent;
 }
 
-.streak__day--on {
-  color: #14100a;
-  background: var(--color-warning);
-  border-color: var(--color-warning);
+.week--numbered .week__day--on {
+  color: #1a0d02;
+  background: var(--color-streak);
+  border-color: var(--color-streak);
+}
+
+.week--numbered .week__day--next {
+  color: var(--color-white);
+  border: 2px dashed var(--color-streak);
+}
+
+/* On the start screen, right under PLAY. */
+.streak-card {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-5) var(--space-4);
+  font-family: inherit;
+  text-align: left;
+  color: var(--color-text-primary);
+  background: linear-gradient(100deg, rgba(255, 138, 42, 0.26), rgba(255, 138, 42, 0.07));
+  border: 1px solid rgba(255, 138, 42, 0.55);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    border-color var(--duration-fast) var(--ease-default),
+    background-color var(--duration-fast) var(--ease-default);
+}
+
+.streak-card .streak {
+  --streak-size: 88px;
+}
+
+.streak-card .streak__label {
+  font-size: 20px;
+}
+
+.streak-card__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffc48f;
+}
+
+.streak-card__note {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #dbe4ee;
+}
+
+.streak-card:active,
+body[data-input='gamepad'] .streak-card:focus {
+  background-color: rgba(255, 138, 42, 0.18);
+  border-color: var(--color-streak);
+}
+
+/* The daily challenge's own screen. */
+.daily-streak {
+  display: grid;
+  gap: var(--space-5);
+  margin-bottom: var(--space-4);
+  padding: var(--space-5);
+  background: linear-gradient(100deg, rgba(255, 138, 42, 0.2), rgba(255, 138, 42, 0.04));
+  border: 1px solid rgba(255, 138, 42, 0.4);
+  border-radius: var(--radius-md);
+}
+
+.daily-streak .streak {
+  --streak-size: 104px;
+}
+
+.daily-streak .streak__label {
+  font-size: 24px;
+}
+
+.daily-best {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  margin: 0 0 var(--space-3);
+  font-size: 15px;
+  color: #c6d2e0;
+}
+
+.daily-best strong {
+  font-weight: 800;
+  color: var(--color-white);
+}
+
+.results-streak {
+  margin-bottom: var(--space-4);
+}
+
+.results-streak .streak {
+  --streak-size: 60px;
 }
 
 .daily-reward {
@@ -2225,8 +2433,18 @@ code {
   color: var(--color-success);
 }
 
+/* Two by two, which leaves the height to the streak above. */
 .menu-links {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: var(--space-3);
   width: 100%;
+  margin-top: var(--space-2);
+}
+
+.menu-links .menu-link {
+  padding: 0 var(--space-2);
+  font-size: 17px;
 }
 
 .menu-link__tag {
@@ -2242,6 +2460,11 @@ code {
 .menu-link__tag--new,
 .menu-link__tag--new svg {
   color: var(--color-warning);
+}
+
+.menu-link__tag--done,
+.menu-link__tag--done svg {
+  color: var(--color-success);
 }
 
 .results__next {
@@ -2449,6 +2672,10 @@ code {
 }
 
 @media (hover: hover) and (pointer: fine) {
+  .streak-card:hover {
+    background-color: rgba(255, 138, 42, 0.14);
+    border-color: var(--color-streak);
+  }
   .look:hover:not([aria-pressed='true']) {
     border-color: var(--color-border-strong);
     background: rgba(255, 255, 255, 0.05);
@@ -2465,16 +2692,154 @@ code {
   margin-bottom: var(--space-5);
 }
 
+@media (max-height: 800px) {
+  .menu {
+    gap: var(--space-5);
+  }
+
+  .button--play {
+    height: 60px;
+  }
+
+  .menu-link {
+    height: 48px;
+  }
+
+  .menu__stats .menu__best dd {
+    font-size: 28px;
+  }
+
+  .streak-card {
+    padding: var(--space-2) var(--space-4) var(--space-3);
+  }
+
+  .streak-card .streak {
+    --streak-size: 58px;
+  }
+}
+
+@media (max-height: 680px) {
+  .subtitle {
+    display: none;
+  }
+}
+
 @media (max-height: 520px) {
-  /* Two by two, so the start screen is no taller than before. */
   .menu-links {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    column-gap: var(--space-3);
+    margin-top: 0;
   }
 
   .menu-links .menu-link {
-    padding: 0 var(--space-2);
+    font-size: 15px;
+  }
+
+  /* PLAY and the streak share a row, as tall as each other. */
+  .menu__actions {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--space-2);
+  }
+
+  .menu__actions > .menu-links,
+  .menu__actions > .pwa-install {
+    grid-column: 1 / -1;
+  }
+
+  .menu__actions > .button--play {
+    height: 100%;
+    padding: 0 var(--space-4);
+  }
+
+  .streak-card {
+    align-content: center;
+    gap: 4px;
+    margin: 0;
+    padding: 6px var(--space-3) var(--space-2);
+  }
+
+  .streak-card__title {
+    font-size: 13px;
+  }
+
+  .streak-card .streak {
+    --streak-size: 40px;
+  }
+
+  .streak-card__note {
+    display: none;
+  }
+
+  .streak-card .streak__label,
+  .streak__label {
+    font-size: 15px;
+  }
+
+  .streak__side {
+    gap: 5px;
+  }
+
+  .streak__note {
+    font-size: 13px;
+  }
+
+  .week--numbered .week__day {
+    height: 30px;
+    font-size: 13px;
+  }
+
+  .daily-streak {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-4);
+    margin-bottom: var(--space-3);
+    padding: var(--space-3);
+  }
+
+  .daily-streak .streak {
+    --streak-size: 60px;
+  }
+
+  .daily-streak .streak__label {
+    font-size: 17px;
+  }
+
+  .daily-reward,
+  .daily-best {
+    margin-bottom: var(--space-2);
+  }
+
+  /* The streak and the energy share a row above the missions. */
+  .results__rewards:has(.results-streak) {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .results__rewards:has(.results-streak) > .missions,
+  .results__rewards:has(.results-streak) > .results__next {
+    width: 100%;
+  }
+
+  .results-streak {
+    margin-bottom: var(--space-2);
+  }
+
+  .results-streak .streak {
+    --streak-size: 34px;
+  }
+
+  .results-streak .week {
+    display: none;
+  }
+
+  .missions-day {
+    margin-bottom: var(--space-2);
+    font-size: 13px;
+  }
+
+  .missions-day strong {
     font-size: 15px;
   }
 
@@ -2515,14 +2880,6 @@ code {
 
   .look__swatch {
     height: 38px;
-  }
-
-  .streak {
-    margin: var(--space-2) 0;
-  }
-
-  .streak__day {
-    height: 28px;
   }
 
   .results {
@@ -3009,6 +3366,28 @@ body:has(.pwa-banner) .pause-missions {
 
 /* Phones on their side: keep clear air above the logo. */
 @media (max-height: 420px) {
+  /* The missions explain themselves; the text would only half show. */
+  .modal--missions .tip {
+    display: none;
+  }
+
+  .modal--results .modal__body {
+    padding-bottom: var(--space-2);
+  }
+
+  /* One line instead of two. */
+  .menu__stats > div {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  .menu__stats dd,
+  .menu__stats .menu__best dd {
+    margin: 0;
+    font-size: 15px;
+  }
+
   .wordmark {
     max-width: calc(18vh * 866 / 216);
   }

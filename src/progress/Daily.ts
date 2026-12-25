@@ -1,8 +1,8 @@
 /**
- * TURBINE RUSH — the daily challenge's calendar.
+ * TURBINE RUSH — the calendar of the missions and the daily challenge.
  *
- * Days follow the player's own clock: a new course appears at their midnight,
- * and the same date is the same course wherever it is flown.
+ * Days follow the player's own clock: new missions and a new course appear at
+ * their midnight, and the same date is the same course wherever it is flown.
  */
 
 import { seedFromString } from '../utils/Random';
@@ -20,6 +20,12 @@ export function isDayKey(value: unknown): value is string {
 /** Whole days from one key to another. Date-only strings parse as UTC, so no clock change counts. */
 export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+}
+
+/** Whole minutes until the player's next midnight, never less than one. */
+export function minutesLeft(now: Date): number {
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return Math.max(1, Math.ceil((midnight.getTime() - now.getTime()) / 60_000));
 }
 
 export function dailySeed(day: string): number {

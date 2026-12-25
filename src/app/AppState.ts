@@ -39,8 +39,8 @@ import {
   bankRun,
   buyLook,
   equipLook,
+  dealMissions,
   missionViews,
-  refreshMissions,
   type MissionView,
   type Progress,
   type RunReport,
@@ -168,7 +168,9 @@ export class VoidrushApp {
     this.settings = loadSettings();
     this.stats = loadStats();
     this.statsBeforeRun = this.stats;
-    this.progress = loadProgress();
+    const progress = loadProgress();
+    this.progress = dealMissions(progress, this.today);
+    if (this.progress !== progress) saveProgress(this.progress);
     this.progressBeforeRun = this.progress;
     this.seedOverride = seedFromLocation();
     // Illegal transitions throw in development and are ignored in production.
@@ -559,7 +561,7 @@ export class VoidrushApp {
     return this.progress;
   }
 
-  /** Today, for the daily challenge. */
+  /** Today, for the missions and the daily challenge. */
   get today(): string {
     return dayKey(new Date());
   }
@@ -620,8 +622,7 @@ export class VoidrushApp {
         ? dailySeed(this.dailyDay)
         : (this.seedOverride ?? ((Date.now() ^ (this.stats.totalRuns * 2654435761)) >>> 0));
     this.statsBeforeRun = this.stats;
-    this.setProgress(refreshMissions(this.progress));
-    this.progressBeforeRun = this.progress;
+    this.dealToday();
     this.announced.clear();
     this.unbanked = true;
     this.bridge.reset();
@@ -700,7 +701,7 @@ export class VoidrushApp {
   /** Escape pauses a run, resumes it, or closes a screen opened from the menu. */
   handleEscape(): void {
     const state = this.machine.state;
-    if (state === 'SETTINGS' || state === 'CREDITS' || state === 'DAILY' || state === 'REWARDS') {
+    if (state !== 'PLAYING' && state !== 'PAUSED' && state !== 'MENU' && state !== 'GAME_OVER') {
       this.playSound('UI_CLICK');
       this.back();
     } else {
@@ -747,8 +748,7 @@ export class VoidrushApp {
     this.gesture();
     this.bankAbandonedRun();
     this.dailyDay = null;
-    this.setProgress(refreshMissions(this.progress));
-    this.progressBeforeRun = this.progress;
+    this.dealToday();
     this.game.returnToMenu();
     this.renderer?.clearObstacles();
     this.bridge.reset();
@@ -773,9 +773,14 @@ export class VoidrushApp {
     this.transition('OPEN_DAILY');
   }
 
-  openRewards(): void {
+  openMissions(): void {
     this.gesture();
-    this.transition('OPEN_REWARDS');
+    this.transition('OPEN_MISSIONS');
+  }
+
+  openShop(): void {
+    this.gesture();
+    this.transition('OPEN_SHOP');
   }
 
   back(): void {
@@ -786,7 +791,7 @@ export class VoidrushApp {
   }
 
   /* -------------------------------------------------------------- *
-   * Rewards
+   * Missions and the shop
    * -------------------------------------------------------------- */
 
   private setProgress(next: Progress): void {
@@ -794,6 +799,21 @@ export class VoidrushApp {
     this.progress = next;
     saveProgress(next);
     this.listener?.onProgressChange(next);
+  }
+
+  private dealToday(): void {
+    this.setProgress(dealMissions(this.progress, this.today));
+    this.progressBeforeRun = this.progress;
+  }
+
+  /**
+   * Midnight has passed: new missions, unless a run is under way or could still
+   * be revived. That run counts toward the missions it began with, and leaving
+   * it deals the new ones.
+   */
+  startDay(): void {
+    if (this.unbanked || this.machine.state === 'GAME_OVER') return;
+    this.dealToday();
   }
 
   /** Shows a look on the tunnel behind the menu without owning it. */

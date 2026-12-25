@@ -30,6 +30,8 @@
   /* Yellow is for the one thing to do next; blue shows what is selected. */
   --color-action: #ffd447;
   --color-action-hover: #ffe07a;
+  /* The daily streak, and nothing else. */
+  --color-streak: #ff8a2a;
   --color-line: rgba(190, 212, 240, 0.14);
 
   /* Spacing, on a 4px base */

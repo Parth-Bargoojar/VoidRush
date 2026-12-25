@@ -1097,14 +1097,24 @@ The game was called VOIDRUSH. CrazyGames already lists a different VOIDRUSH
   Reduced motion keeps the pull and a glow, and drops the rest.
 - Measured over 45 s: a pilot ignoring energy gets about 3, one going for every
   cell about 48, and neither crashes for it.
-- **Missions** (`ProgressConfig`, `Progress`): three at a time, ten kinds, each
-  with rising targets. Some add up over runs, some must be done in one.
-- **Unlocks** (`Looks`): tunnel themes (four palettes each, held to the same
-  contrast tests as the originals) and streak styles. Cosmetic only.
+- **Missions** (`ProgressConfig`, `Progress`): three a day, ten kinds, each with
+  rising targets. Some add up over the day's runs, some must be done in one.
+  `dealMissions` swaps all three at the player's midnight, finished or not; until
+  then finished ones stay ticked off and no more come. The kinds take turns, so
+  none repeats the next day. A run belongs to the missions it began with, even
+  past midnight. Targets are kept to about a quarter of an hour's flying, since
+  each has to be possible in its day.
+- **Shop** (`Looks`, `Shop.tsx`): tunnel themes (four palettes each, held to the same
+  contrast tests as the originals) and light streaks. Cosmetic only. They are
+  always called "light streaks", because "streak" alone is the daily one.
 - **Daily challenge** (`Daily`): the seed comes from the player's local date.
   Standard movement speed for everyone, no revive, `?seed=` ignored. The first
   flight of a day pays 40 energy plus 10 per streak day, up to seven days.
   There is no online leaderboard: the best is this device's own.
+- **Streak** (`Streak.tsx`): the largest thing on the start screen after PLAY, and
+  the way into the daily challenge. Also large there and on its results. The
+  flame is grey at zero, embers while today is still to be flown, and burning
+  once it is. Its orange (`--color-streak`) is used for nothing else.
 
 ### Decisions
 
