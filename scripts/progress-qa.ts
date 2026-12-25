@@ -17,7 +17,7 @@ const CRAZYGAMES = process.argv.includes('crazygames');
 const OUT_DIR = path.resolve(CRAZYGAMES ? 'artifacts/progress-qa-crazygames' : 'artifacts/progress-qa');
 const PORT = CRAZYGAMES ? 4189 : 4188;
 /** Left unsteered, this run catches a cell in its first seconds and crashes after about 15 s. */
-const SEED = 285;
+const SEED = 13;
 
 const failures: string[] = [];
 const errors: string[] = [];

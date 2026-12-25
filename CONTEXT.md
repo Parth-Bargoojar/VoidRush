@@ -1081,17 +1081,22 @@ The game was called VOIDRUSH. CrazyGames already lists a different VOIDRUSH
   was before. Cells come one at a time, 2 to 3.6 s apart at the least, never in
   rows. An ordinary cell (2) hangs between obstacles, off the direct line but
   checked to be in reach; a core (5) sits in an opening near its edge, further
-  out than its catch radius, so the safe middle never collects it. Every fifth
-  catch is a surge (+5). A revive clears the cells ahead and keeps the charge.
-- **A catch happens before the cell reaches the camera** (0.2 s, a core 0.1 s).
+  out than its catch radius, so the safe middle never collects it. Cores only go
+  in obstacles whose opening holds still, with room for the whole ring: a moving
+  wall used to sweep through them. Every fifth catch is a surge (+5). A revive
+  clears the cells ahead and keeps the charge.
+- **The ring drawn round a cell is its catch area.** A cell is caught when the
+  player is inside the ring and the cell is within arm's length (3.6 units ahead
+  to 1.6 behind; distances rather than times, so it is never taken from afar at
+  high speed). Arm's length also keeps it in view, so the catch can be seen.
   It used to happen level with the camera, where the cell had already left the
   view, so nothing could be seen. `Game` reports it through `onEnergy`;
   `EnergyView` pulls the cell in, bursts it and sends a wave down the hull
   (`uWave`); `EnergyCounter` flies it to the counter; `AudioEngine.playEnergy`
   tunes the bell to the music's key and climbs a step per cell.
   Reduced motion keeps the pull and a glow, and drops the rest.
-- Measured over 45 s: a pilot ignoring energy gets about 4, one going for every
-  cell about 49, and neither crashes for it.
+- Measured over 45 s: a pilot ignoring energy gets about 3, one going for every
+  cell about 48, and neither crashes for it.
 - **Missions** (`ProgressConfig`, `Progress`): three at a time, nine kinds, each
   with rising targets. Some add up over runs, some must be done in one.
 - **Unlocks** (`Looks`): tunnel themes (four palettes each, held to the same

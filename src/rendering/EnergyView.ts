@@ -2,8 +2,8 @@
  * TURBINE RUSH — how energy looks: the cells, and what happens when one is
  * caught.
  *
- * A cell in reach is ringed, and the ring closes as the player lines up on it.
- * When it is caught it does not simply go: it is pulled in along a curve,
+ * The ring round a cell is exactly its catch area, and lights up while the
+ * player is inside it. When a cell is caught it does not simply go: it is pulled in along a curve,
  * bursts low in front of the player and sends a wave of light down the tunnel.
  *
  * Everything runs on simulation time and is worked out from when the catch
@@ -31,6 +31,8 @@ const MAX_SPARKS =
 
 const GLOW = 0;
 const RING = 1;
+/** Where the shader draws the ring, as a fraction of its quad. */
+const RING_AT = 0.86;
 /** Added to a kind that should also darken what is behind it. */
 const SHADED = 2;
 
@@ -96,7 +98,8 @@ export class EnergyView {
     slot.at = time;
     slot.x = pickup.x;
     slot.y = pickup.y;
-    slot.z = -pickup.ahead;
+    // One touched from the side may be level with the camera; start it in view.
+    slot.z = Math.min(-pickup.ahead, -1.8);
     slot.core = pickup.core;
     slot.surge = pickup.surge;
     slot.bend = this.nextCatch % 2 === 0 ? 1 : -1;
@@ -131,7 +134,7 @@ export class EnergyView {
     this.upload(this.sparks, this.sparkCount, { iPlace: 4, iLook: 4 });
   }
 
-  /** The cells still ahead, each with its halo and the ring that closes on it. */
+  /** The cells still ahead, each with its halo and the ring to fly through. */
   private drawCells(game: Game, distance: number): void {
     const { player } = game;
     for (const cell of game.world.energy.cells) {
@@ -140,8 +143,8 @@ export class EnergyView {
       const radius = catchRadius(cell.core);
       const seconds = -z / Math.max(1, game.speed);
       const off = Math.hypot(player.x - cell.x, player.y - cell.y);
-      // 1 once lined up on it and close: this one is going to be caught.
-      const lock = clamp((radius + 0.9 - off) / 0.9, 0, 1) * clamp((1.1 - seconds) / 0.6, 0, 1);
+      // 1 once inside the ring and close: hold this line and it is caught.
+      const lock = clamp((radius + 0.2 - off) / 0.2, 0, 1) * clamp((1.3 - seconds) / 0.5, 0, 1);
       const beat = 0.5 + 0.5 * Math.sin(game.time * (cell.core ? 7 : 4.5) + cell.x);
       const glow = cell.core ? VISUAL.ENERGY_CORE_GLOW : VISUAL.ENERGY_GLOW;
       this.gem(cell.x, cell.y, z, size * (1 + 0.12 * lock), glow * (1 + 0.6 * lock), 2.4 + 5 * lock);
@@ -157,9 +160,7 @@ export class EnergyView {
         size * (2.7 + 0.35 * beat + 0.5 * lock),
         near * (0.7 + 0.35 * lock),
       );
-      // From well outside the cell down to just around it.
-      const ring = radius * (1.25 - 0.5 * lock) * (1 + 0.05 * beat);
-      this.spark(RING + SHADED, cell.x, cell.y, z, ring, near * ((cell.core ? 1.1 : 0.7) + 1.3 * lock));
+      this.spark(RING + SHADED, cell.x, cell.y, z, radius / RING_AT, near * ((cell.core ? 1.1 : 0.7) + 1.4 * lock));
     }
   }
 

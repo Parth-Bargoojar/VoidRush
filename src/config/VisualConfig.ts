@@ -154,7 +154,7 @@ export const VISUAL = frozen({
    * bursts there, and sends a wave of light down the tunnel. All of it is over
    * well before the next obstacle, and stays out of the middle of the view.
    */
-  ENERGY_PULL_SECONDS: 0.17,
+  ENERGY_PULL_SECONDS: 0.12,
   ENERGY_BURST_SECONDS: 0.42,
   /** Where the burst happens, in front of the camera. */
   ENERGY_BURST_Y: -1.15,

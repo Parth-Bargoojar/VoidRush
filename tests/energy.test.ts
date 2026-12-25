@@ -83,7 +83,7 @@ describe('energy cells', () => {
           expect(air, `${obstacle.type} seed ${seed}`).toBeGreaterThan(0);
           if (cell.core) {
             cores += 1;
-            expect(air).toBeGreaterThanOrEqual(ENERGY.CORE_CLEARANCE - 1e-6);
+            expect(air + WORLD.PLAYER_RADIUS).toBeGreaterThanOrEqual(ENERGY.CORE_CLEARANCE - 1e-6);
             expect(obstacle.tCross).toBeGreaterThanOrEqual(ENERGY.CORE_FROM_SECONDS);
           } else {
             open += 1;
@@ -115,27 +115,71 @@ describe('energy cells', () => {
     expect(flown).toBeGreaterThan(100);
   });
 
-  it.each([false, true])('are caught once, while still ahead and in view (core: %s)', (core) => {
-    const field = new EnergyField();
-    const at = (x: number) => ({ x, y: 0, vx: 0, vy: 0, prevX: x, prevY: 0 });
-    const inside = catchRadius(core) - 0.05;
-    field.cells.push({ x: 0, y: 0, zeroDistance: 100, core });
-    field.step(50, 60, at(inside));
-    expect(field.caught).toBeNull();
-    const reach = 60 * (core ? ENERGY.CORE_CATCH_SECONDS : ENERGY.CELL_CATCH_SECONDS);
-    field.step(100 - reach + 0.1, 60, at(inside));
-    expect(field.caught).toMatchObject({ core });
-    expect(field.cells.length).toBe(0);
-    field.step(100, 60, at(inside));
-    expect(field.caught).toBeNull();
+  it('are never swallowed by an obstacle, moving or not, at any time on the way', () => {
+    let checked = 0;
+    for (let seed = 1; seed <= 30; seed += 1) {
+      for (const { obstacle, cells } of plan(seed, 100)) {
+        for (const cell of cells) {
+          checked += 1;
+          // A core's whole ring stays clear, and an open cell's gem.
+          const room = cell.core ? ENERGY.CORE_RADIUS : ENERGY.CELL_SIZE * 1.35;
+          const z = cell.zeroDistance - obstacle.zeroDistance;
+          for (let t = obstacle.tCross - 5; t <= obstacle.tCross + 0.1; t += 0.05) {
+            expect(
+              obstacle.distanceToSolid(cell.x, cell.y, 0, t, z),
+              `${obstacle.type} seed ${seed}`,
+            ).toBeGreaterThan(room);
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(500);
+  });
 
-    // Just outside, it goes by.
-    field.cells.push({ x: 0, y: 0, zeroDistance: 100, core });
-    field.step(99.9, 60, at(inside + 0.1));
-    expect(field.cells.length).toBe(1);
-    field.step(100.1, 60, at(inside + 0.1));
-    expect(field.caught).toBeNull();
-    expect(field.cells.length).toBe(0);
+  describe.each([false, true])('touching one (core: %s)', (core) => {
+    const at = (x: number, y = 0) => ({ x, y, vx: 0, vy: 0, prevX: x, prevY: y });
+    const radius = catchRadius(core);
+    const field = (): EnergyField => {
+      const made = new EnergyField();
+      made.cells.push({ x: 0, y: 0, zeroDistance: 100, core });
+      return made;
+    };
+
+    it('catches anywhere inside the ring, once, and nowhere outside it', () => {
+      for (let angle = 0; angle < 6.2; angle += 0.4) {
+        for (const [reach, taken] of [[radius - 0.05, true], [radius + 0.05, false]] as const) {
+          const made = field();
+          let count = 0;
+          for (let distance = 90; distance < 105; distance += 0.25) {
+            made.step(distance, at(Math.cos(angle) * reach, Math.sin(angle) * reach));
+            if (made.caught) count += 1;
+          }
+          expect(count).toBe(taken ? 1 : 0);
+          expect(made.cells.length).toBe(0);
+        }
+      }
+    });
+
+    it('waits until the ship is there, at every speed', () => {
+      for (const speed of [30, 60, 120]) {
+        const made = field();
+        let distance = 60;
+        while (!made.caught) made.step((distance += speed / 120), at(0));
+        expect(100 - distance).toBeLessThanOrEqual(ENERGY.CATCH_AHEAD);
+        // Still in front of the camera, so the catch can be seen.
+        expect(100 - distance).toBeGreaterThan(1.5);
+      }
+    });
+
+    it('counts coming in from the side at the last moment', () => {
+      const made = field();
+      // Slides in at full lateral speed, only reaching the ring as it goes by.
+      for (let i = 0; i < 40 && !made.caught; i += 1) {
+        const distance = 97 + i * 0.25;
+        made.step(distance, at(Math.max(radius - 0.3, radius + (98.9 - distance) * 0.4)));
+      }
+      expect(made.caught).not.toBeNull();
+    });
   });
 
   it('reward steering for them, without costing the run', () => {

@@ -64,7 +64,7 @@ export interface EnergyPickup {
   charge: number;
   /** This one filled the charge. */
   surge: boolean;
-  /** Where it was when caught: position across, and distance ahead. */
+  /** Where it was when caught: across, and how far ahead (negative just behind). */
   x: number;
   y: number;
   ahead: number;
@@ -306,7 +306,7 @@ export class Game {
       (cell.core ? ENERGY.CORE_VALUE : ENERGY.CELL_VALUE) + (pickup.surge ? ENERGY.SURGE_VALUE : 0);
     pickup.x = cell.x;
     pickup.y = cell.y;
-    pickup.ahead = Math.max(0, cell.zeroDistance - this.distance);
+    pickup.ahead = cell.zeroDistance - this.distance;
     this.score.energy += pickup.value;
     this.hooks.onEnergy?.(pickup);
   }

@@ -123,8 +123,7 @@ export class WorldManager {
     this.eventCount = 0;
     this.tunnel.update(distanceCur);
     this.spawnDue(distanceCur);
-    const seconds = tCur - tPrev;
-    this.energy.step(distanceCur, seconds > 0 ? (distanceCur - distancePrev) / seconds : 0, player);
+    this.energy.step(distanceCur, player);
 
     for (let i = this.active.length - 1; i >= 0; i -= 1) {
       const obstacle = this.active[i]!;

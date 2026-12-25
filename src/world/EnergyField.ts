@@ -10,7 +10,7 @@ import { ENERGY } from '../config/EnergyConfig';
 import { MOVEMENT, WORLD } from '../config/GameConfig';
 import type { BaseObstacle } from '../obstacles/Obstacle';
 import { SerpentTube, type BorePoint } from '../obstacles/SerpentTube';
-import type { Player, RngLike } from '../types';
+import type { ObstacleType, Player, RngLike } from '../types';
 import { Rng } from '../utils/Random';
 
 export interface EnergyCell {
@@ -41,9 +41,17 @@ export function catchRadius(core: boolean): number {
   return core ? ENERGY.CORE_RADIUS : ENERGY.CELL_RADIUS;
 }
 
-export function catchSeconds(core: boolean): number {
-  return core ? ENERGY.CORE_CATCH_SECONDS : ENERGY.CELL_CATCH_SECONDS;
-}
+/**
+ * Obstacles whose opening holds still. A core stays where it is, so in any other
+ * the walls would sweep through it on the way.
+ */
+const STILL: ReadonlySet<ObstacleType> = new Set<ObstacleType>([
+  'STATIC_GATE',
+  'RING',
+  'BULLSEYE',
+  'SPLIT_GATE',
+  'FEINT_GATE',
+]);
 
 export class EnergyField {
   /** Live cells, in no particular order. */
@@ -150,8 +158,7 @@ export class EnergyField {
     y: number,
     angle: number,
   ): boolean {
-    // A combination's layers sit away from its centre plane, where the core would go.
-    if (obstacle.tCross < ENERGY.CORE_FROM_SECONDS || obstacle.type === 'COMBINATION') return false;
+    if (obstacle.tCross < ENERGY.CORE_FROM_SECONDS || !STILL.has(obstacle.type)) return false;
     const travel = obstacle.tCross - approach.fromTime - MOVEMENT.TAU;
     const reach = approach.lateralSpeed * Math.max(0, travel) * ENERGY.REACH;
     for (let i = 0; i < 4; i += 1) {
@@ -172,31 +179,32 @@ export class EnergyField {
     return false;
   }
 
-  /** True when the ship can pass straight through (x, y) with air to spare. */
+  /** True when the core's ring, and the ship, pass clear through (x, y). */
   private fits(obstacle: BaseObstacle, x: number, y: number): boolean {
     if (Math.abs(x) > WORLD.PLAYER_CLAMP || Math.abs(y) > WORLD.PLAYER_CLAMP) return false;
     const speed = obstacle.plannedSpeed;
     const depth = obstacle.depthHalf;
-    const needed = WORLD.PLAYER_RADIUS + ENERGY.CORE_CLEARANCE;
-    // Entering, centred and leaving: a moving opening has to stay clear throughout.
+    // Entering, centred and leaving.
     for (let i = -2; i <= 2; i += 1) {
       const z = (depth * i) / 2;
-      if (obstacle.distanceToSolid(x, y, 0, obstacle.tCross + z / speed, z) < needed) return false;
+      if (obstacle.distanceToSolid(x, y, 0, obstacle.tCross + z / speed, z) < ENERGY.CORE_CLEARANCE) {
+        return false;
+      }
     }
     return true;
   }
 
-  /** Catches what the player is lined up on and drops what is behind. */
-  step(distance: number, speed: number, player: Player): void {
+  /** Catches the cell whose ring the player is flying through, and drops what is behind. */
+  step(distance: number, player: Player): void {
     this.caught = null;
     for (let i = this.cells.length - 1; i >= 0; i -= 1) {
       const cell = this.cells[i]!;
       const ahead = cell.zeroDistance - distance;
-      if (ahead > speed * catchSeconds(cell.core)) continue;
+      if (ahead > ENERGY.CATCH_AHEAD) continue;
       const caught =
         this.caught === null &&
         Math.hypot(player.x - cell.x, player.y - cell.y) <= catchRadius(cell.core);
-      if (!caught && ahead > 0) continue;
+      if (!caught && ahead > -ENERGY.CATCH_BEHIND) continue;
       this.cells[i] = this.cells[this.cells.length - 1]!;
       this.cells.pop();
       if (caught) this.caught = cell;

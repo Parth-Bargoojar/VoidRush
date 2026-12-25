@@ -74,7 +74,7 @@ export const SOUNDS: Readonly<Record<SoundId, SoundSpec>> = Object.freeze({
    */
   ENERGY_PULL: Object.freeze({
     wave: 'sine', freq: 180, freqTo: 1250, gain: 0.1,
-    attack: 0.09, duration: 0.19, noise: 0.5, cutoff: 5200,
+    attack: 0.06, duration: 0.14, noise: 0.5, cutoff: 5200,
   }),
   ENERGY_HIT: Object.freeze({
     wave: 'sine', freq: 210, freqTo: 58, gain: 0.3,
