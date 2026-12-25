@@ -52,7 +52,7 @@
 - **3D Graphics Engine:** [Three.js](https://threejs.org/) (WebGL)
 - **Build Tooling:** [Vite](https://vitejs.dev/)
 - **Audio Engine:** Native Web Audio API
-- **Testing Suite:** [Vitest](https://vitest.dev/) (389 unit & integration tests), plus Playwright desktop and mobile browser passes
+- **Testing Suite:** [Vitest](https://vitest.dev/) (459 unit & integration tests), plus Playwright desktop and mobile browser passes
 - **Deployment:** [Vercel](https://vercel.com/) static hosting
 
 ---

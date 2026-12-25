@@ -1166,3 +1166,21 @@ The game was called VOIDRUSH. CrazyGames already lists a different VOIDRUSH
 
 - `tests/powers.test.ts`; `npm run e2e:progress` flies a course on which a shield
   is caught and used.
+
+## Store covers and videos (2026-12-25)
+
+- `npm run covers` draws the three covers CrazyGames asks for, and `npm run
+  videos` films the two previews, all into `store/`. Both need a GPU, and the
+  videos need ffmpeg. `store/listing.md` holds the text for the form. The videos
+  are not in git: together they are about 80 MB.
+- CrazyGames' rules for them: covers carry the title and no other words, no
+  icons, no borders. Videos are 15 to 20 s, silent, under 50 MB, open on the
+  cover, and show no cursor, black screen or promotional text.
+- The covers are the real engine with the camera beside the axis, one fan, and
+  the title over it. The title's letters are shared with the logo
+  (`src/ui/lettering.ts`).
+- The videos are real runs flown by `store-pilot.ts`. `store-film.tsx` runs the
+  simulation, renderer, HUD and the HUD's animations on a clock of its own, one
+  frame at a time. The moments are listed as seeds and times in
+  `store-videos.ts`, so **a change to the obstacle course or the pilot means
+  choosing them again**: a run that ends too early stops the script.
