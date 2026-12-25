@@ -231,15 +231,15 @@ void main() {
 }
 `;
 
-/** Light of the wave a caught energy cell sends down the tunnel. */
+/** Light of the wave that a catch, or a breaking shield, sends down the tunnel. */
 const ENERGY_WAVE = /* glsl */ `
-uniform vec3 uEnergy;
+uniform vec3 uWaveTint;
 uniform vec2 uWave;
 vec3 energyWave( vec3 p ) {
   // Sharp at the front, with a tail behind it.
   float d = -p.z - uWave.x;
   float w = d > 0.0 ? 3.0 : 26.0;
-  return uEnergy * uWave.y * exp( -sq( d / w ) );
+  return uWaveTint * uWave.y * exp( -sq( d / w ) );
 }
 `;
 
@@ -439,39 +439,45 @@ void main() {
 
 /**
  * Energy cells: gems turning on the spot, lit from within. iPlace is (x, y,
- * depth, size); iLook is (glow, spin speed).
+ * depth, size); iLook is (glow, spin speed, tilt, height); iTint is the
+ * colour. Energy stands tall; debris is tilted and flat.
  */
 const ENERGY_VERTEX = /* glsl */ `
 uniform float uTime;
 attribute vec4 iPlace;
-attribute vec2 iLook;
+attribute vec4 iLook;
+attribute vec3 iTint;
 varying vec3 vPos;
 varying vec3 vNormal;
+varying vec3 vTint;
 varying float vGlow;
 
 void main() {
   float spin = uTime * iLook.y + iPlace.w * 9.0;
   float c = cos( spin );
   float s = sin( spin );
-  mat3 turn = mat3( c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c );
-  vPos = turn * position * vec3( 1.0, 1.35, 1.0 ) * iPlace.w + iPlace.xyz;
+  float ct = cos( iLook.z );
+  float st = sin( iLook.z );
+  mat3 turn = mat3( ct, st, 0.0, -st, ct, 0.0, 0.0, 0.0, 1.0 ) * mat3( c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c );
+  vPos = turn * ( position * vec3( 1.0, iLook.w, 1.0 ) ) * iPlace.w + iPlace.xyz;
   vNormal = turn * normal;
   vGlow = iLook.x;
+  vTint = iTint;
   gl_Position = projectionMatrix * viewMatrix * vec4( vPos, 1.0 );
 }
 `;
 
 const ENERGY_FRAGMENT = /* glsl */ `
 ${FRAGMENT_COMMON}
-uniform vec3 uEnergy;
 varying vec3 vPos;
 varying vec3 vNormal;
+varying vec3 vTint;
 varying float vGlow;
 
 void main() {
   vec3 n = normalize( vNormal );
   float facing = max( dot( n, normalize( uCamera - vPos ) ), 0.0 );
-  vec3 hot = mix( uEnergy, vec3( 1.0 ), 0.3 * pow( facing, 6.0 ) );
+  vec3 hot = mix( vTint, vec3( 1.0 ), 0.3 * pow( facing, 6.0 ) );
   vec3 colour = hot * vGlow * ( 0.25 + 0.95 * facing );
   gl_FragColor = vec4( applyHaze( colour, vPos, hazeAmount( vPos ) * 0.8 ), 1.0 );
 }
@@ -481,17 +487,21 @@ void main() {
  * Light around energy: halos, the rings that close on a cell in reach, and the
  * burst when one is caught. Camera-facing quads, added to the picture. iPlace
  * is (x, y, depth, half height), iLook is (kind, brightness, angle, stretch).
- * Kinds from 2 up also darken what is behind them, so green shows on any paint.
+ * Kinds 2 and 3 also darken what is behind them, so the colour shows on any paint.
+ * Kinds from 4 up are the power-ups' badges.
  */
 const SPARK_VERTEX = /* glsl */ `
 attribute vec4 iPlace;
 attribute vec4 iLook;
+attribute vec3 iTint;
 varying vec2 vQuad;
 varying vec2 vKind;
+varying vec3 vTint;
 
 void main() {
   vQuad = vec2( position.x, position.z * 2.0 - 1.0 );
   vKind = iLook.xy;
+  vTint = iTint;
   vec2 q = vec2( vQuad.x * iLook.w, vQuad.y ) * iPlace.w;
   float c = cos( iLook.z );
   float s = sin( iLook.z );
@@ -501,12 +511,52 @@ void main() {
 `;
 
 const SPARK_FRAGMENT = /* glsl */ `
-uniform vec3 uEnergy;
+float sq( float x ) { return x * x; }
 varying vec2 vQuad;
 varying vec2 vKind;
+varying vec3 vTint;
+
+/** 1 inside a shape whose signed distance is d, softened over one pixel. */
+float fill( float d ) {
+  float w = fwidth( d ) + 0.01;
+  return 1.0 - smoothstep( -w, w, d );
+}
+
+/** The badge's symbol: a shield, a horseshoe magnet or a clock. */
+float symbol( float kind, vec2 p ) {
+  float x = abs( p.x );
+  if ( kind < 4.5 ) {
+    // Straight sides, drawn in to a point at the bottom.
+    float side = p.y > 0.0 ? 0.62 : 0.62 * sqrt( max( 1.0 - sq( p.y / 0.82 ), 0.0 ) );
+    float body = fill( max( x - side, p.y - 0.62 - 0.12 * ( 0.62 - x ) ) );
+    float inside = fill( max( x - side + 0.2, p.y - 0.44 ) );
+    return body - 0.65 * inside * step( 0.0, p.x );
+  }
+  if ( kind < 5.5 ) {
+    float across = p.y > -0.05 ? x : length( p - vec2( 0.0, -0.05 ) );
+    float bend = fill( max( abs( across - 0.45 ) - 0.2, p.y - 0.68 ) );
+    // A gap below the two tips.
+    return bend * ( 1.0 - fill( abs( p.y - 0.3 ) - 0.05 ) );
+  }
+  float face = fill( abs( length( p ) - 0.6 ) - 0.09 );
+  float hands = max(
+    fill( max( x - 0.07, abs( p.y - 0.18 ) - 0.22 ) ),
+    fill( max( abs( p.y ) - 0.07, abs( p.x - 0.14 ) - 0.2 ) )
+  );
+  return max( face, hands );
+}
 
 void main() {
   float r = length( vQuad );
+  if ( vKind.x > 3.5 ) {
+    // A dark disc with a bright rim, so the symbol reads on any paint.
+    float disc = fill( r - 0.9 );
+    float rim = fill( abs( r - 0.82 ) - 0.07 );
+    float mark = symbol( vKind.x, vQuad / 0.68 );
+    vec3 colour = vTint * ( 0.10 + 1.5 * rim ) + mix( vTint, vec3( 1.0 ), 0.75 ) * mark * 1.25;
+    gl_FragColor = vec4( colour * disc * vKind.y, disc * min( vKind.y, 1.0 ) * 0.94 );
+    return;
+  }
   float edge = max( 1.0 - r, 0.0 );
   float shaded = step( 1.5, vKind.x );
   float light;
@@ -524,7 +574,7 @@ void main() {
     white = 0.15 * light;
     shade = exp( -d * d * 0.35 ) * 0.7;
   }
-  gl_FragColor = vec4( ( uEnergy * light + vec3( white ) ) * vKind.y, shade * shaded * min( vKind.y * 2.0, 1.0 ) );
+  gl_FragColor = vec4( ( vTint * light + vec3( white ) ) * vKind.y, shade * shaded * min( vKind.y * 2.0, 1.0 ) );
 }
 `;
 
@@ -581,7 +631,6 @@ export const MATERIALS = Object.freeze({
     fragmentShader: ENERGY_FRAGMENT,
   }),
   spark: new ShaderMaterial({
-    uniforms: { uEnergy: SHARED_UNIFORMS.uEnergy },
     vertexShader: SPARK_VERTEX,
     fragmentShader: SPARK_FRAGMENT,
     // Adds its colour after taking away as much of the picture as its alpha says.

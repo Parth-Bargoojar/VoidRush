@@ -249,6 +249,8 @@ export interface ScoreState {
   threads: number;
   /** Energy collected this run. Worth no points. */
   energy: number;
+  /** Power-ups caught this run. */
+  powers: number;
   /** Survival milestone multiplier in force: 1, 1.5, 2 or 3. */
   survivalMultiplier: number;
 }
@@ -263,6 +265,7 @@ export interface RunStats {
   closeCalls: number;
   threads: number;
   energy: number;
+  powers: number;
   isNewBest: boolean;
   /** The best score before this run; zero on the first. */
   previousBest: number;
@@ -386,7 +389,7 @@ export interface PersistedStats {
 
 export interface HudEvent {
   id: number;
-  kind: 'NEAR_MISS' | 'COMBO' | 'MILESTONE' | 'BONUS' | 'MISSION' | 'SURGE';
+  kind: 'NEAR_MISS' | 'COMBO' | 'MILESTONE' | 'BONUS' | 'MISSION' | 'SURGE' | 'POWER';
   label: string;
   value: number;
 }
@@ -405,5 +408,10 @@ export interface HudSnapshot {
   energy: number;
   /** Cells caught towards the next surge. */
   energyCharge: number;
+  /** A crash will be survived. */
+  shield: boolean;
+  /** What is left of the timed power-ups, from 1 down to 0 (not running). */
+  magnet: number;
+  slow: number;
   events: readonly HudEvent[];
 }

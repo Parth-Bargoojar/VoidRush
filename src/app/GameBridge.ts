@@ -26,8 +26,14 @@ const INITIAL: HudSnapshot = Object.freeze({
   survivalMultiplier: 1,
   energy: 0,
   energyCharge: 0,
+  shield: false,
+  magnet: 0,
+  slow: 0,
   events: EMPTY_EVENTS,
 });
+
+/** How finely the bars of the timed power-ups run down. */
+const POWER_STEPS = 40;
 
 interface PendingEvent extends HudEvent {
   expiresAt: number;
@@ -87,6 +93,9 @@ export class GameBridge {
       survivalMultiplier: number;
       energy: number;
       energyCharge: number;
+      shield: boolean;
+      magnet: number;
+      slow: number;
     },
     now: number,
   ): boolean {
@@ -100,6 +109,9 @@ export class GameBridge {
     const score = Math.round(values.score);
     const speed = Math.round(values.speed);
     const seconds = Math.floor(values.timeSeconds);
+    // Never rounded down to nothing while it still runs.
+    const magnet = Math.ceil(values.magnet * POWER_STEPS) / POWER_STEPS;
+    const slow = Math.ceil(values.slow * POWER_STEPS) / POWER_STEPS;
 
     // Compare on displayed precision: a fractional score change that rounds to
     // the same integer must not wake React.
@@ -112,6 +124,9 @@ export class GameBridge {
       previous.tier === values.tier &&
       previous.survivalMultiplier === values.survivalMultiplier &&
       previous.energy === values.energy &&
+      previous.shield === values.shield &&
+      previous.magnet === magnet &&
+      previous.slow === slow &&
       Math.abs(previous.visualIntensity - values.visualIntensity) < 0.02
     ) {
       return false;
@@ -127,6 +142,9 @@ export class GameBridge {
       survivalMultiplier: values.survivalMultiplier,
       energy: values.energy,
       energyCharge: values.energyCharge,
+      shield: values.shield,
+      magnet,
+      slow,
       events:
         this.pending.length === 0
           ? EMPTY_EVENTS

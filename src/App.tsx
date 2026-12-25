@@ -473,5 +473,8 @@ const FALLBACK_SNAPSHOT = Object.freeze({
   survivalMultiplier: 1,
   energy: 0,
   energyCharge: 0,
+  shield: false,
+  magnet: 0,
+  slow: 0,
   events: Object.freeze([]),
 });

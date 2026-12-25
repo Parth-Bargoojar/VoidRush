@@ -21,6 +21,12 @@ export type SoundId =
   | 'ENERGY_BELL'
   | 'ENERGY_SHINE'
   | 'ENERGY_SURGE'
+  | 'POWER_UP'
+  | 'POWER_END'
+  | 'SLOW_DOWN'
+  | 'SLOW_END'
+  | 'SHIELD_BREAK'
+  | 'SHIELD_GLASS'
   | 'REWARD'
   | 'GAME_OVER';
 
@@ -92,6 +98,31 @@ export const SOUNDS: Readonly<Record<SoundId, SoundSpec>> = Object.freeze({
     wave: 'sawtooth', freq: 1, freqTo: 4, gain: 0.1,
     attack: 0.12, duration: 0.8, noise: 0.5, cutoff: 2600,
   }),
+  POWER_UP: Object.freeze({
+    wave: 'sawtooth', freq: 160, freqTo: 900, gain: 0.12,
+    attack: 0.03, duration: 0.45, noise: 0.25, cutoff: 3200,
+  }),
+  POWER_END: Object.freeze({
+    wave: 'triangle', freq: 560, freqTo: 280, gain: 0.12,
+    attack: 0.004, duration: 0.24, noise: 0, cutoff: 4000,
+  }),
+  /* The world winding down, and back up. */
+  SLOW_DOWN: Object.freeze({
+    wave: 'sawtooth', freq: 620, freqTo: 48, gain: 0.2,
+    attack: 0.02, duration: 1, noise: 0.2, cutoff: 1500,
+  }),
+  SLOW_END: Object.freeze({
+    wave: 'sawtooth', freq: 70, freqTo: 480, gain: 0.14,
+    attack: 0.16, duration: 0.5, noise: 0.2, cutoff: 1800,
+  }),
+  SHIELD_BREAK: Object.freeze({
+    wave: 'square', freq: 190, freqTo: 36, gain: 0.34,
+    attack: 0.002, duration: 0.75, noise: 0.9, cutoff: 3800,
+  }),
+  SHIELD_GLASS: Object.freeze({
+    wave: 'triangle', freq: 1, freqTo: 0.8, gain: 0.09,
+    attack: 0.001, duration: 0.34, noise: 0.5, cutoff: 12000,
+  }),
   REWARD: Object.freeze({
     wave: 'triangle', freq: 523, freqTo: 1568, gain: 0.16,
     attack: 0.006, duration: 0.42, noise: 0, cutoff: 8000,
@@ -114,6 +145,14 @@ export const AUDIO = frozen({
   ENERGY_STEPS: [0, 2, 5, 7, 12],
   /** The octave the bells play in: from this pitch up to twice it. */
   ENERGY_BELL_FROM: 520,
+  /** Three notes for each power-up, in semitones above the music's key. */
+  POWER_NOTES: Object.freeze({
+    SHIELD: Object.freeze([0, 7, 12]),
+    MAGNET: Object.freeze([7, 12, 19]),
+    SLOW: Object.freeze([12, 7, 0]),
+  }),
+  /** Splinters of a breaking shield: pitch in Hz. */
+  GLASS_NOTES: [3100, 2300, 3900, 2700, 1900],
   /** Engine hum under the music, tuned to its key. Its filter opens with speed. */
   DRONE_BASE_FREQ: 55,
   DRONE_DETUNE: 7,

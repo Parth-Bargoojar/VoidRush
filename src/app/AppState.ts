@@ -18,6 +18,7 @@ import { CAMERA, MOVEMENT, REVIVE } from '../config/GameConfig';
 import { GAMEPAD } from '../config/GamepadConfig';
 import { VISUAL } from '../config/VisualConfig';
 import type { LookKind } from '../config/Looks';
+import type { PowerKind } from '../config/PowerConfig';
 import { NEAR_MISS_REWARD } from '../config/ScoreConfig';
 import { Game, type EnergyPickup } from '../game/Game';
 import { GameLoop } from '../game/GameLoop';
@@ -61,6 +62,13 @@ import { GameBridge } from './GameBridge';
 /** Vibration lengths in ms. Kept short: feedback, not a buzz. */
 const HAPTIC_NEAR_MISS_MS = 12;
 const HAPTIC_ENERGY_MS = 18;
+/** What each power-up does, in as few words as fit on the way past. */
+const POWER_LABEL: Readonly<Record<PowerKind, string>> = Object.freeze({
+  SHIELD: 'SHIELD: +1 LIFE',
+  MAGNET: 'MAGNET: ENERGY ×2',
+  SLOW: 'SLOW MOTION',
+});
+const HAPTIC_POWER: readonly number[] = [30, 30, 30];
 const HAPTIC_SURGE: readonly number[] = [20, 30, 45];
 const HAPTIC_COLLISION: readonly number[] = [45, 40, 90];
 
@@ -183,6 +191,9 @@ export class VoidrushApp {
       onSurvivalMilestone: (multiplier, label) =>
         this.bridge.emit('MILESTONE', label, multiplier, this.game.time),
       onEnergy: (pickup) => this.onEnergy(pickup),
+      onPower: (kind, pickup) => this.onPower(kind, pickup),
+      onPowerEnd: (kind) => this.audio.play(kind === 'SLOW' ? 'SLOW_END' : 'POWER_END'),
+      onSmash: (broke) => this.onSmash(broke),
       onRunEnded: () => this.finishRun(),
     });
 
@@ -450,6 +461,9 @@ export class VoidrushApp {
         survivalMultiplier: this.game.score.survivalMultiplier,
         energy: this.game.score.energy,
         energyCharge: this.game.energyCharge,
+        shield: this.game.powers.shield,
+        magnet: this.game.powers.magnet,
+        slow: this.game.powers.slow,
       },
       this.game.time,
     );
@@ -467,11 +481,32 @@ export class VoidrushApp {
   }
 
   private onEnergy(pickup: Readonly<EnergyPickup>): void {
-    this.renderer?.collectEnergy(pickup, this.game.time);
-    this.audio.playEnergy(pickup.charge, pickup.core, pickup.surge, VISUAL.ENERGY_PULL_SECONDS);
+    this.renderer?.collectEnergy(pickup, this.game.time, this.game.difficulty.speedAt(this.game.time));
+    this.audio.playEnergy(pickup.charge, pickup.core, pickup.surge, this.landsIn(pickup));
     if (pickup.surge) this.bridge.emit('SURGE', 'SURGE', ENERGY.SURGE_VALUE, this.game.time);
     if (pickup.surge) this.vibrate(HAPTIC_SURGE, GAMEPAD.RUMBLE_SURGE);
     else this.vibrate(HAPTIC_ENERGY_MS, GAMEPAD.RUMBLE_ENERGY);
+  }
+
+  private onPower(kind: PowerKind, pickup: Readonly<EnergyPickup>): void {
+    this.renderer?.collectPower(kind, pickup, this.game.time);
+    this.audio.playPower(kind, this.landsIn(pickup));
+    this.bridge.emit('POWER', POWER_LABEL[kind], 0, this.game.time);
+    this.vibrate(HAPTIC_POWER, GAMEPAD.RUMBLE_POWER);
+  }
+
+  /** The shield took a crash, or smashed what stood in the way just after. */
+  private onSmash(broke: boolean): void {
+    this.renderer?.smash(broke, this.game.time);
+    this.audio.playSmash(broke);
+    if (broke) this.bridge.emit('POWER', 'SHIELD SAVED YOU', 0, this.game.time);
+    this.vibrate(HAPTIC_COLLISION, GAMEPAD.RUMBLE_COLLISION);
+  }
+
+  /** Seconds until a caught cell bursts, which runs on the world's clock. */
+  private landsIn(pickup: Readonly<EnergyPickup>): number {
+    const pull = pickup.pulled ? VISUAL.MAGNET_PULL_SECONDS : VISUAL.ENERGY_PULL_SECONDS;
+    return pull / this.game.powers.rate;
   }
 
   /** Short vibrations for the events a player feels rather than watches. */
@@ -993,6 +1028,10 @@ export class VoidrushApp {
       time: Math.round(this.game.time * 100) / 100,
       runEnergy: this.game.score.energy,
       energyCells: this.game.world.energy.cells.length,
+      powers: this.game.score.powers,
+      shield: this.game.powers.shield ? 1 : 0,
+      magnet: Math.round(this.game.powers.magnet * 100) / 100,
+      slow: Math.round(this.game.powers.slow * 100) / 100,
       energy: this.progress.energy,
       daily: this.dailyDay ?? '',
       theme: this.progress.theme,

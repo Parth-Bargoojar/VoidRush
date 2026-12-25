@@ -16,6 +16,7 @@ import { VISUAL } from '../config/VisualConfig';
 import type { HudSnapshot } from '../types';
 import { formatNumber, formatTime, lerp } from '../utils/MathUtils';
 import { EnergyCounter } from './EnergyCounter';
+import { PowerBar, PowerGlow } from './PowerBar';
 
 /** The top milestone gets the OVERLOAD SURVIVOR treatment. */
 const SURVIVOR_MULTIPLIER = SURVIVAL_MILESTONES[SURVIVAL_MILESTONES.length - 1]!.multiplier;
@@ -33,11 +34,13 @@ export function HUD({ snapshot, onPause }: HudProps): JSX.Element {
 
   return (
     <div className="hud">
+      <PowerGlow shield={snapshot.shield} magnet={snapshot.magnet} slow={snapshot.slow} />
       <div className="hud__bar" style={{ opacity }}>
         <div className="hud__score">
           <div className="hud__label">Score</div>
           <div className="hud__value">{formatNumber(snapshot.score)}</div>
           <EnergyCounter energy={snapshot.energy} charge={snapshot.energyCharge} />
+          <PowerBar shield={snapshot.shield} magnet={snapshot.magnet} slow={snapshot.slow} />
           {snapshot.survivalMultiplier > 1 && (
             <div className={overload ? 'hud__survival hud__survival--overload' : 'hud__survival'}>
               ×{snapshot.survivalMultiplier} {overload ? 'Overload survivor' : 'Survival'}
@@ -89,7 +92,13 @@ export function HUD({ snapshot, onPause }: HudProps): JSX.Element {
           return (
             <div
               key={event.id}
-              className={pays ? 'notification' : 'notification notification--combo'}
+              className={
+                pays
+                  ? 'notification'
+                  : event.kind === 'POWER'
+                    ? 'notification notification--power'
+                    : 'notification notification--combo'
+              }
             >
               {pays
                 ? `${event.label} +${formatNumber(event.value)}`

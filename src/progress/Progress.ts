@@ -48,7 +48,7 @@ export interface Progress {
 /** The parts of a run that missions read. */
 export type MissionRun = Pick<
   RunStats,
-  'score' | 'timeSeconds' | 'maxCombo' | 'obstaclesCleared' | 'nearMisses' | 'closeCalls' | 'threads' | 'energy'
+  'score' | 'timeSeconds' | 'maxCombo' | 'obstaclesCleared' | 'nearMisses' | 'closeCalls' | 'threads' | 'energy' | 'powers'
 >;
 
 export interface MissionView {
@@ -143,6 +143,8 @@ function runValue(kind: MissionKind, run: MissionRun, newDay: boolean): number {
       return Math.round(run.score);
     case 'close':
       return run.closeCalls;
+    case 'power':
+      return run.powers;
     case 'daily':
       return newDay ? 1 : 0;
   }

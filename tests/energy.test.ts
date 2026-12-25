@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { ENERGY } from '../src/config/EnergyConfig';
 import { WORLD } from '../src/config/GameConfig';
+import { POWER } from '../src/config/PowerConfig';
 import { Game, stepsForSeconds, type EnergyPickup } from '../src/game/Game';
 import { EnergyField, catchRadius } from '../src/world/EnergyField';
 import type { InputState } from '../src/types';
@@ -57,9 +58,18 @@ describe('energy cells', () => {
   it('come one at a time, never in a row', () => {
     for (let seed = 1; seed <= 30; seed += 1) {
       let last = -Infinity;
+      let lastPower = -Infinity;
       for (const { obstacle, cells } of plan(seed, 120)) {
         expect(cells.length).toBeLessThanOrEqual(1);
         if (cells.length === 0) continue;
+        const sincePower = obstacle.tCross - lastPower;
+        if (cells[0]!.power) {
+          expect(obstacle.tCross - last).toBeGreaterThanOrEqual(POWER.APART_SECONDS);
+          expect(sincePower).toBeGreaterThanOrEqual(POWER.GAP_SECONDS_MIN);
+          lastPower = obstacle.tCross;
+          continue;
+        }
+        expect(sincePower).toBeGreaterThanOrEqual(POWER.APART_SECONDS);
         expect(obstacle.tCross - last).toBeGreaterThanOrEqual(ENERGY.GAP_SECONDS_MIN);
         last = obstacle.tCross;
       }
@@ -141,7 +151,7 @@ describe('energy cells', () => {
     const radius = catchRadius(core);
     const field = (): EnergyField => {
       const made = new EnergyField();
-      made.cells.push({ x: 0, y: 0, zeroDistance: 100, core });
+      made.cells.push({ x: 0, y: 0, zeroDistance: 100, core, power: null });
       return made;
     };
 
@@ -202,8 +212,11 @@ describe('energy cells', () => {
 
   it('surge on every fifth, which pays extra', () => {
     const game = new Game({ seed: 9 });
-    const seen: EnergyPickup[] = [];
-    game.setHooks({ onEnergy: (pickup) => seen.push({ ...pickup }) });
+    const seen: Array<EnergyPickup & { times: number }> = [];
+    game.setHooks({
+      onEnergy: (pickup) =>
+        seen.push({ ...pickup, times: game.powers.hasMagnet ? POWER.MAGNET_MULTIPLIER : 1 }),
+    });
     game.startRun(9);
     runBot(game, new EnergyPilot(9), 60);
     expect(seen.length).toBeGreaterThan(10);
@@ -211,7 +224,8 @@ describe('energy cells', () => {
       expect(pickup.charge).toBe((i % ENERGY.CHARGE_CELLS) + 1);
       expect(pickup.surge).toBe(pickup.charge === ENERGY.CHARGE_CELLS);
       expect(pickup.value).toBe(
-        (pickup.core ? ENERGY.CORE_VALUE : ENERGY.CELL_VALUE) + (pickup.surge ? ENERGY.SURGE_VALUE : 0),
+        (pickup.core ? ENERGY.CORE_VALUE : ENERGY.CELL_VALUE) * pickup.times +
+          (pickup.surge ? ENERGY.SURGE_VALUE : 0),
       );
       // Still in front of the camera, so the catch can be seen.
       expect(pickup.ahead).toBeGreaterThan(1.5);

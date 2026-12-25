@@ -34,6 +34,7 @@ export function createScoreState(): ScoreState {
     obstaclesCleared: 0,
     nearMisses: 0,
     closeCalls: 0,
+    powers: 0,
     threads: 0,
     energy: 0,
     survivalMultiplier: 1,
@@ -71,6 +72,7 @@ export function resetScoreState(state: ScoreState): void {
   state.obstaclesCleared = 0;
   state.nearMisses = 0;
   state.closeCalls = 0;
+  state.powers = 0;
   state.threads = 0;
   state.energy = 0;
   state.survivalMultiplier = 1;

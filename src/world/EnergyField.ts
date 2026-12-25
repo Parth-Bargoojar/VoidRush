@@ -1,5 +1,5 @@
 /**
- * TURBINE RUSH — where energy cells are and when they are caught.
+ * TURBINE RUSH — where energy cells and power-ups are, and when they are caught.
  *
  * Cells are placed as each obstacle is generated, from a random stream of their
  * own, so they can never change an obstacle course. Like obstacles they hold
@@ -8,6 +8,7 @@
 
 import { ENERGY } from '../config/EnergyConfig';
 import { MOVEMENT, WORLD } from '../config/GameConfig';
+import { POWER, POWER_KINDS, type PowerKind } from '../config/PowerConfig';
 import type { BaseObstacle } from '../obstacles/Obstacle';
 import { SerpentTube, type BorePoint } from '../obstacles/SerpentTube';
 import type { ObstacleType, Player, RngLike } from '../types';
@@ -19,6 +20,8 @@ export interface EnergyCell {
   zeroDistance: number;
   /** Near an opening's edge, and worth more. */
   core: boolean;
+  /** Set on a power-up, which hangs in a cell's place. */
+  power: PowerKind | null;
 }
 
 /** What the placement needs to know about the flight to an obstacle. */
@@ -32,6 +35,7 @@ export interface EnergyApproach {
 
 /** Keeps the cells' random stream apart from the obstacles'. */
 const SEED_SALT = 0x3e4e6e55;
+const POWER_SALT = 0x70e25a17;
 
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 
@@ -58,16 +62,38 @@ export class EnergyField {
   readonly cells: EnergyCell[] = [];
   /** The cell caught during the most recent step, if any. Valid until the next. */
   caught: EnergyCell | null = null;
+  /** The magnet pulled it in, from further off than the ship could touch. */
+  pulled = false;
+  /** Set by the game: energy comes to the ship by itself. */
+  magnet = false;
+  /** Turned off only to compare a run with and without power-ups. */
+  allowPowers = true;
+  /** Set by the game: the ship has a shield, so another would be no use. */
+  shielded = false;
 
   private rng: RngLike = new Rng(SEED_SALT);
   /** Run distance at which the last obstacle's far side reaches the player. */
   private clearFrom = 0;
   /** Run time before which no further cell is placed. */
   private nextAt: number = ENERGY.FIRST_SECONDS;
+  /** When the last one placed, of either sort, arrives. */
+  private lastAt = -Infinity;
+  /** The same for power-ups, which have their own random stream too. */
+  private powerRng: RngLike = new Rng(POWER_SALT);
+  private nextPowerAt: number = POWER.FIRST_SECONDS;
+  /** Kinds still to come before all three have been round again. */
+  private readonly bag: PowerKind[] = ['SHIELD'];
 
   reset(seed: number): void {
     this.rng = new Rng((seed ^ SEED_SALT) >>> 0);
     this.nextAt = ENERGY.FIRST_SECONDS;
+    this.lastAt = -Infinity;
+    this.powerRng = new Rng((seed ^ POWER_SALT) >>> 0);
+    this.nextPowerAt = POWER.FIRST_SECONDS;
+    this.bag.length = 0;
+    this.bag.push('SHIELD');
+    this.magnet = false;
+    this.shielded = false;
     this.clear(0);
   }
 
@@ -78,10 +104,13 @@ export class EnergyField {
     this.clearFrom = distance;
   }
 
-  /** Places the cell, if one is due, that goes with a newly generated obstacle. */
+  /** Places what is due, a power-up or a cell, with a newly generated obstacle. */
   plan(obstacle: BaseObstacle, approach: EnergyApproach): void {
     const target = obstacle.getOpenings(obstacle.tCross)[0];
-    if (target && obstacle.tCross >= this.nextAt && this.cells.length < ENERGY.MAX_CELLS) {
+    if (target && this.placePower(obstacle, approach, target.cx, target.cy)) {
+      this.lastAt = obstacle.tCross;
+      this.nextAt = Math.max(this.nextAt, obstacle.tCross + POWER.APART_SECONDS);
+    } else if (target && obstacle.tCross >= this.nextAt && this.cells.length < ENERGY.MAX_CELLS) {
       const wantsCore = this.rng.chance(ENERGY.CORE_CHANCE);
       const angle = this.rng.range(0, Math.PI * 2);
       const wait = this.rng.range(ENERGY.GAP_SECONDS_MIN, ENERGY.GAP_SECONDS_MAX);
@@ -91,13 +120,45 @@ export class EnergyField {
           : (wantsCore && this.placeCore(obstacle, approach, target.cx, target.cy, angle)) ||
             this.placeCell(obstacle, approach, target.cx, target.cy, angle);
       // With no good spot here, the next obstacle gets the chance instead.
-      if (placed) this.nextAt = obstacle.tCross + wait;
+      if (placed) {
+        this.lastAt = obstacle.tCross;
+        this.nextAt = obstacle.tCross + wait;
+      }
     }
     this.clearFrom = obstacle.zeroDistance + Math.max(obstacle.depthHalf, obstacle.trailingLength);
   }
 
+  /** A power-up in the open, if one is due and there is room for it. */
+  private placePower(obstacle: BaseObstacle, approach: EnergyApproach, x: number, y: number): boolean {
+    if (
+      !this.allowPowers ||
+      obstacle.tCross < Math.max(this.nextPowerAt, this.lastAt + POWER.APART_SECONDS) ||
+      this.cells.length >= ENERGY.MAX_CELLS
+    ) {
+      return false;
+    }
+    const angle = this.powerRng.range(0, Math.PI * 2);
+    if (!this.placeCell(obstacle, approach, x, y, angle)) return false;
+    this.cells[this.cells.length - 1]!.power = this.nextKind();
+    this.nextPowerAt =
+      obstacle.tCross + this.powerRng.range(POWER.GAP_SECONDS_MIN, POWER.GAP_SECONDS_MAX);
+    return true;
+  }
+
+  /** Every kind comes round before any repeats, passing over a shield not needed. */
+  private nextKind(): PowerKind {
+    for (;;) {
+      const index = this.bag.findIndex((kind) => kind !== 'SHIELD' || !this.shielded);
+      if (index >= 0) return this.bag.splice(index, 1)[0]!;
+      const fresh = [...POWER_KINDS];
+      while (fresh.length > 0) {
+        this.bag.push(fresh.splice(this.powerRng.int(0, fresh.length), 1)[0]!);
+      }
+    }
+  }
+
   private add(x: number, y: number, zeroDistance: number, core: boolean): true {
-    this.cells.push({ x, y, zeroDistance, core });
+    this.cells.push({ x, y, zeroDistance, core, power: null });
     return true;
   }
 
@@ -194,20 +255,33 @@ export class EnergyField {
     return true;
   }
 
-  /** Catches the cell whose ring the player is flying through, and drops what is behind. */
-  step(distance: number, player: Player): void {
+  /**
+   * Catches the cell whose ring the player is flying through, and drops what is
+   * behind. `blockedFrom` is where the next obstacle stands: the magnet never
+   * pulls anything through a wall.
+   */
+  step(distance: number, player: Player, blockedFrom = Infinity): void {
     this.caught = null;
+    this.pulled = false;
     for (let i = this.cells.length - 1; i >= 0; i -= 1) {
       const cell = this.cells[i]!;
       const ahead = cell.zeroDistance - distance;
-      if (ahead > ENERGY.CATCH_AHEAD) continue;
+      const pulled =
+        this.magnet &&
+        cell.power === null &&
+        ahead <= POWER.MAGNET_AHEAD &&
+        cell.zeroDistance <= blockedFrom;
+      if (ahead > ENERGY.CATCH_AHEAD && !pulled) continue;
       const caught =
         this.caught === null &&
-        Math.hypot(player.x - cell.x, player.y - cell.y) <= catchRadius(cell.core);
+        (pulled || Math.hypot(player.x - cell.x, player.y - cell.y) <= catchRadius(cell.core));
       if (!caught && ahead > -ENERGY.CATCH_BEHIND) continue;
       this.cells[i] = this.cells[this.cells.length - 1]!;
       this.cells.pop();
-      if (caught) this.caught = cell;
+      if (caught) {
+        this.caught = cell;
+        this.pulled = pulled;
+      }
     }
   }
 }

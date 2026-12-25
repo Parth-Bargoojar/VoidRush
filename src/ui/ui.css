@@ -2345,6 +2345,104 @@ code {
   pointer-events: none;
 }
 
+/* Power-ups. Each has its colour, the same as in the tunnel. */
+.power--shield {
+  --power: #4db8ff;
+}
+
+.power--magnet {
+  --power: #ff5c7a;
+}
+
+.power--slow {
+  --power: #b78bff;
+}
+
+.powers {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.power {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 38px;
+  border: 2px solid var(--power);
+  border-radius: 9px;
+  background: rgba(8, 10, 15, 0.78);
+  color: var(--power);
+  animation: power-in var(--duration-standard) var(--ease-default);
+}
+
+.power--magnet,
+.power--slow {
+  padding-bottom: 6px;
+}
+
+.power__left {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 3px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.power__left > span {
+  display: block;
+  height: 100%;
+  background: var(--power);
+  transform-origin: left;
+  transition: transform 200ms linear;
+}
+
+.power--low {
+  animation: power-low 420ms ease-in-out infinite alternate;
+}
+
+@keyframes power-in {
+  from {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+@keyframes power-low {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* Only the edges are tinted: the way ahead stays as clear as ever. */
+.power-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 62%, var(--power) 118%);
+  opacity: 0.5;
+  animation: power-glow-in 260ms ease-out;
+}
+
+/* A shield can last for minutes, so it is only hinted at. */
+.power-glow.power--shield {
+  opacity: 0.22;
+}
+
+@keyframes power-glow-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.notification--power {
+  border-color: var(--color-white);
+  color: var(--color-white);
+}
+
 .notification--mission {
   border-color: var(--color-success);
   color: var(--color-success);
@@ -2476,6 +2574,20 @@ code {
     font-size: 17px;
   }
 
+  .powers {
+    margin-top: 7px;
+  }
+
+  .power {
+    width: 36px;
+    height: 32px;
+  }
+
+  .power svg {
+    width: 16px;
+    height: 16px;
+  }
+
   .charge > span {
     width: 10px;
     height: 6px;
@@ -2598,7 +2710,8 @@ code {
     font-size: 14px;
   }
   .hud__events {
-    top: calc(var(--safe-top) + var(--hud-top) + 72px);
+    /* Below the power-ups, which a long message would cover. */
+    top: calc(var(--safe-top) + var(--hud-top) + 130px);
   }
 }
 

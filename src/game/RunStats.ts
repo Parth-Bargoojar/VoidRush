@@ -20,6 +20,7 @@ export function buildRunStats(
     closeCalls: score.closeCalls,
     threads: score.threads,
     energy: score.energy,
+    powers: score.powers,
     isNewBest: Math.round(score.score) > bestScore,
     previousBest: bestScore,
   };

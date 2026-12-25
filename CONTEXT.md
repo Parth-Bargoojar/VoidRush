@@ -1097,7 +1097,7 @@ The game was called VOIDRUSH. CrazyGames already lists a different VOIDRUSH
   Reduced motion keeps the pull and a glow, and drops the rest.
 - Measured over 45 s: a pilot ignoring energy gets about 3, one going for every
   cell about 48, and neither crashes for it.
-- **Missions** (`ProgressConfig`, `Progress`): three at a time, nine kinds, each
+- **Missions** (`ProgressConfig`, `Progress`): three at a time, ten kinds, each
   with rising targets. Some add up over runs, some must be done in one.
 - **Unlocks** (`Looks`): tunnel themes (four palettes each, held to the same
   contrast tests as the originals) and streak styles. Cosmetic only.
@@ -1125,3 +1125,44 @@ The game was called VOIDRUSH. CrazyGames already lists a different VOIDRUSH
   `tests/palette.test.ts`; `npm run e2e:progress` at three screen sizes.
 - `pwa-qa` rewrites `dist/sw.js` to imitate an update, so do not run it at the
   same time as another check of `dist/`.
+
+## Power-ups (2026-12-25)
+
+### Rules
+
+- `PowerConfig` holds every number, `PowerUps` the state of a run, and
+  `EnergyField` where they hang: in the open like an ordinary cell, from a random
+  stream of their own, so obstacle courses are unchanged. One comes every 13 to
+  19 s from about 7 s in. The first is always a shield, every kind comes round
+  before any repeats, and no shield is offered to a ship that has one. They are
+  in the daily challenge too.
+- **Shield**: the next crash removes the obstacle instead of ending the run. The
+  combo stays, nothing is paid, and the world slows briefly. The ship may be
+  far from any course that was proven flyable, so up to two more obstacles are
+  smashed as well, until one is flown through cleanly. Counting seconds instead
+  was tried first and left many crashes a moment after the save.
+- **Magnet**, 10 s: energy up to 26 units ahead comes by itself at double value
+  (not the surge bonus), but never from beyond the next obstacle.
+- **Slow motion**, 5 s: the world runs at 0.6 while steering keeps its speed, so
+  it can only make things easier. `Game.speed` includes it, so the view, the HUD
+  and the music follow.
+- A crash, a revive and a new run end all of them.
+
+### Balance
+
+- Energy may be 1.1 s from a power-up rather than the usual 2 s. With the wider
+  gap power-ups cost a player 20 to 40 % of the energy to be had; now it is level
+  with a run without them, and slightly above it in long runs.
+- Six seconds after a save, pilots crash no more often than in normal flight.
+
+### Look and sound
+
+- Badges, sparks and debris share the energy meshes: `iTint` colours each one,
+  spark kinds 4 to 6 draw the badges. `uWaveTint` colours the wave.
+- `PowerBar` shows what is in force, with a bar for the timed ones, and one
+  faint tint at the edges of the screen.
+
+### Checks
+
+- `tests/powers.test.ts`; `npm run e2e:progress` flies a course on which a shield
+  is caught and used.

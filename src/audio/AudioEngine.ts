@@ -17,6 +17,7 @@
  * speed and duck while paused.
  */
 
+import type { PowerKind } from '../config/PowerConfig';
 import { AUDIO, type SoundId } from '../config/AudioConfig';
 import { SPEED } from '../config/GameConfig';
 import { MUSIC, MUSIC_THEMES, pitchToHz } from '../config/MusicThemes';
@@ -339,7 +340,6 @@ export class AudioEngine {
     this.applyVolumes();
   }
 
-  /** `pitch` scales the sound's frequencies. */
   /**
    * A caught energy cell: pulled in, landing `lands` seconds from now with a
    * thump and a bell in the music's key. `charge` is its place in the climb
@@ -370,6 +370,25 @@ export class AudioEngine {
     }
   }
 
+  /** A power-up, pulled in like energy, then its own three notes. */
+  playPower(kind: PowerKind, lands: number): void {
+    this.play('ENERGY_PULL', 0.7);
+    this.play('ENERGY_HIT', 0.7, lands);
+    this.play(kind === 'SLOW' ? 'SLOW_DOWN' : 'POWER_UP', 1, lands);
+    AUDIO.POWER_NOTES[kind].forEach((semitones, i) => {
+      const note = this.bellRoot * 2 ** (semitones / 12);
+      this.play('ENERGY_BELL', note, lands + i * 0.09);
+      this.play('ENERGY_SHINE', note * 2, lands + i * 0.09);
+    });
+  }
+
+  /** The shield takes a crash: a deep blow, and glass going everywhere. */
+  playSmash(broke: boolean): void {
+    this.play('SHIELD_BREAK', broke ? 1 : 1.3);
+    AUDIO.GLASS_NOTES.forEach((pitch, i) => this.play('SHIELD_GLASS', pitch, 0.02 + i * 0.045));
+  }
+
+  /** `pitch` scales the sound's frequencies. */
   play(id: SoundId, pitch = 1, delay = 0): void {
     const context = this.context;
     if (!context || !this.sfxGain) return;

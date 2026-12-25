@@ -166,6 +166,18 @@ export const VISUAL = frozen({
   ENERGY_WAVE_LENGTH: 230,
   ENERGY_WAVE_GLOW: 0.6,
   ENERGY_SURGE_WAVE_GLOW: 1.9,
+  /** A cell the magnet brings in has further to come. */
+  MAGNET_PULL_SECONDS: 0.22,
+
+  /** Power-ups. ui.css has lighter versions of the same colours. */
+  POWER_COLORS: Object.freeze({ SHIELD: 0x1c8dff, MAGNET: 0xff2a50, SLOW: 0x8f4dff }),
+  POWER_WAVE_GLOW: 1.3,
+  POWER_FOV_KICK: 4,
+  /** A shield breaking: pieces of the obstacle, and a wave to match. */
+  SMASH_SECONDS: 0.55,
+  SMASH_CHUNKS: 60,
+  SMASH_WAVE_GLOW: 2.2,
+  SMASH_FOV_KICK: 8,
   /** Momentary widening of the view, in degrees. */
   ENERGY_FOV_KICK: 2.2,
   ENERGY_SURGE_FOV_KICK: 6,

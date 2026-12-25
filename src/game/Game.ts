@@ -13,10 +13,12 @@
 import type { SoundId } from '../config/AudioConfig';
 import { ENERGY } from '../config/EnergyConfig';
 import { CAMERA, IMPACT, REVIVE, SPEED, TIMING } from '../config/GameConfig';
+import { POWER, type PowerKind } from '../config/PowerConfig';
 import { BONUS } from '../config/ScoreConfig';
 import { VISUAL } from '../config/VisualConfig';
 import { nearMissTier } from './CollisionSystem';
 import { DifficultyManager, createDifficultyState } from './DifficultyManager';
+import { PowerUps } from './PowerUps';
 import { EMPTY_INPUT, createPlayer, effectiveLateralSpeed, resetPlayer, stepPlayer } from './Player';
 import {
   breakCombo,
@@ -53,6 +55,12 @@ export interface GameHooks {
   onSurvivalMilestone?: (multiplier: number, label: string) => void;
   /** An energy cell was caught. The object is reused, so read it at once. */
   onEnergy?: (pickup: Readonly<EnergyPickup>) => void;
+  /** A power-up was caught. The object is reused, like an energy pickup. */
+  onPower?: (kind: PowerKind, pickup: Readonly<EnergyPickup>) => void;
+  /** Slow motion or the magnet ran out. */
+  onPowerEnd?: (kind: PowerKind) => void;
+  /** The shield took a crash. `broke` is false for what is smashed just after. */
+  onSmash?: (broke: boolean) => void;
   onRunEnded?: () => void;
 }
 
@@ -68,6 +76,8 @@ export interface EnergyPickup {
   x: number;
   y: number;
   ahead: number;
+  /** The magnet brought it in from further off. */
+  pulled: boolean;
 }
 
 export interface RunOptions {
@@ -87,6 +97,7 @@ export class Game {
   readonly difficulty = new DifficultyManager();
   readonly world: WorldManager;
   readonly factory = new ObstacleFactory();
+  readonly powers = new PowerUps();
 
   /** Simulation time since the run began, in seconds. */
   time = 0;
@@ -117,6 +128,7 @@ export class Game {
     x: 0,
     y: 0,
     ahead: 0,
+    pulled: false,
   };
   private sensitivity: number;
   private hooks: GameHooks;
@@ -151,9 +163,11 @@ export class Game {
     return this.seed;
   }
 
-  /** Current forward speed. */
+  /** Current forward speed, as the player sees it: slow motion included. */
   get speed(): number {
-    return this.phase === 'FLYING' ? this.difficulty.speedAt(this.time) : SPEED.START;
+    return this.phase === 'FLYING'
+      ? this.difficulty.speedAt(this.time) * this.powers.rate
+      : SPEED.START;
   }
 
   get state(): DifficultyState {
@@ -192,6 +206,7 @@ export class Game {
     this.frameSkips = 0;
     this.revivesLeft = options.revives ?? REVIVE.PER_RUN;
     this.charge = 0;
+    this.powers.reset();
     resetPlayer(this.player);
     resetScoreState(this.score);
     this.world.reset(this.seed, this.rng, effectiveLateralSpeed(this.sensitivity));
@@ -222,6 +237,7 @@ export class Game {
     player.prevX = player.x;
     player.prevY = player.y;
     breakCombo(this.score);
+    this.powers.reset();
     this.world.clearAhead(player, this.time, this.distance, REVIVE.CLEAR_SECONDS);
     this.phase = 'FLYING';
     return true;
@@ -271,7 +287,11 @@ export class Game {
 
     const tPrev = this.time;
     const distancePrev = this.distance;
-    this.time += dt;
+    // Slow motion slows the world's clock. The ship steers on the player's.
+    const ended = this.powers.tick(dt);
+    if (ended) this.hooks.onPowerEnd?.(ended);
+    const worldDt = dt * this.powers.rate;
+    this.time += worldDt;
     this.distance = this.difficulty.distanceAt(this.time);
 
     this.difficulty.stateAt(this.time, this.difficultyState);
@@ -284,9 +304,11 @@ export class Game {
     }
 
     stepPlayer(this.player, input, dt, this.sensitivity);
+    this.world.energy.magnet = this.powers.hasMagnet;
+    this.world.energy.shielded = this.powers.shield;
     this.world.step(distancePrev, this.distance, tPrev, this.time, this.player);
-    registerSurvival(this.score, dt);
-    if (this.world.energy.caught) this.collectEnergy(this.world.energy.caught);
+    registerSurvival(this.score, worldDt);
+    if (this.world.energy.caught) this.collect(this.world.energy.caught);
 
     this.consumeEvents();
   }
@@ -296,17 +318,26 @@ export class Game {
     return this.charge;
   }
 
-  private collectEnergy(cell: EnergyCell): void {
+  private collect(cell: EnergyCell): void {
     const { pickup } = this;
+    pickup.x = cell.x;
+    pickup.y = cell.y;
+    pickup.ahead = cell.zeroDistance - this.distance;
+    pickup.pulled = this.world.energy.pulled;
+    if (cell.power !== null) {
+      this.powers.start(cell.power);
+      this.score.powers += 1;
+      this.hooks.onPower?.(cell.power, pickup);
+      return;
+    }
     pickup.charge = this.charge + 1;
     pickup.surge = pickup.charge >= ENERGY.CHARGE_CELLS;
     this.charge = pickup.surge ? 0 : pickup.charge;
     pickup.core = cell.core;
     pickup.value =
-      (cell.core ? ENERGY.CORE_VALUE : ENERGY.CELL_VALUE) + (pickup.surge ? ENERGY.SURGE_VALUE : 0);
-    pickup.x = cell.x;
-    pickup.y = cell.y;
-    pickup.ahead = cell.zeroDistance - this.distance;
+      (cell.core ? ENERGY.CORE_VALUE : ENERGY.CELL_VALUE) *
+        (this.powers.hasMagnet ? POWER.MAGNET_MULTIPLIER : 1) +
+      (pickup.surge ? ENERGY.SURGE_VALUE : 0);
     this.score.energy += pickup.value;
     this.hooks.onEnergy?.(pickup);
   }
@@ -316,6 +347,14 @@ export class Game {
     for (let i = 0; i < count; i += 1) {
       const event = this.world.eventAt(i);
       if (event.kind === 'COLLIDE') {
+        const saved = this.powers.absorb();
+        if (saved) {
+          // Smashed, not cleared: it pays nothing, but the combo lives on.
+          this.world.remove(event.obstacleId);
+          if (saved === 'BROKE') this.hooks.onShake?.(CAMERA.SHAKE_SHIELD);
+          this.hooks.onSmash?.(saved === 'BROKE');
+          continue;
+        }
         this.beginImpact();
         return;
       }
@@ -323,6 +362,7 @@ export class Game {
       // A cleared obstacle scores exactly once: CONSUMED is set here, and the
       // CLEAR event only ever fires on the APPROACHING -> CLEARED transition.
       const award = registerClear(this.score, event.type);
+      this.powers.cleared();
 
       const tier = nearMissTier(event.minSurfaceDistance);
       if (tier !== 'NONE') {
@@ -411,6 +451,7 @@ export class Game {
       cleared: this.score.obstaclesCleared,
       near: this.score.nearMisses,
       energy: this.score.energy,
+      powers: this.score.powers,
       active: this.world.activeCount,
       generated: this.world.generator.stats.generated,
       phase: this.phase,

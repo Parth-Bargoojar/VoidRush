@@ -16,7 +16,8 @@ export type MissionKind =
   | 'thread'
   | 'score'
   | 'daily'
-  | 'close';
+  | 'close'
+  | 'power';
 
 export interface MissionSpec {
   readonly kind: MissionKind;
@@ -48,6 +49,7 @@ export const MISSIONS: readonly MissionSpec[] = Object.freeze([
     one ? 'Fly the daily challenge' : `Fly the daily challenge on ${n} days`,
   ),
   spec('close', 'total', [2, 8, 20, 50, 100], (n) => `Get ${n} near misses by a hair`),
+  spec('power', 'total', [2, 8, 20, 50, 100], (n) => `Catch ${n} power-ups`),
 ]);
 
 export const PROGRESS = frozen({

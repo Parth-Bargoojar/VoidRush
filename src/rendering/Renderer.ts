@@ -15,6 +15,7 @@ import { CAMERA, RENDER, WORLD } from '../config/GameConfig';
 import { streakById } from '../config/Looks';
 import { TUNNEL } from '../config/TunnelConfig';
 import { VISUAL } from '../config/VisualConfig';
+import type { PowerKind } from '../config/PowerConfig';
 import type { EnergyPickup, Game } from '../game/Game';
 import { clamp } from '../utils/MathUtils';
 import type { QualityLevel, Settings } from '../types';
@@ -270,11 +271,23 @@ export class Renderer {
   }
 
   /** Shows an energy cell being caught. `time` is the simulation's. */
-  collectEnergy(pickup: Readonly<EnergyPickup>, time: number): void {
-    this.energyView.collect(pickup, time);
+  collectEnergy(pickup: Readonly<EnergyPickup>, time: number, speed = 0): void {
+    this.energyView.collect(pickup, time, speed);
     this.cameraController.addKick(
       pickup.surge ? VISUAL.ENERGY_SURGE_FOV_KICK : VISUAL.ENERGY_FOV_KICK,
     );
+  }
+
+  /** The same for a power-up. */
+  collectPower(kind: PowerKind, pickup: Readonly<EnergyPickup>, time: number): void {
+    this.energyView.collect(pickup, time, 0, kind);
+    this.cameraController.addKick(VISUAL.POWER_FOV_KICK);
+  }
+
+  /** The shield smashes an obstacle. */
+  smash(broke: boolean, time: number): void {
+    this.energyView.smash(broke, time);
+    if (broke) this.cameraController.addKick(VISUAL.SMASH_FOV_KICK);
   }
 
   /* -------------------------------------------------------------- *

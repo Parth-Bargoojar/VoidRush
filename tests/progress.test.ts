@@ -26,7 +26,7 @@ import {
 
 const RUN: MissionRun = {
   score: 5000, timeSeconds: 12, maxCombo: 5, obstaclesCleared: 5,
-  nearMisses: 1, closeCalls: 0, threads: 0, energy: 7,
+  nearMisses: 1, closeCalls: 0, threads: 0, energy: 7, powers: 0,
 };
 
 beforeEach(() => {
@@ -87,7 +87,7 @@ describe('missions', () => {
     let progress = createProgress();
     const everything: MissionRun = {
       score: 1e7, timeSeconds: 1e4, maxCombo: 1e4, obstaclesCleared: 1e4,
-      nearMisses: 1e4, closeCalls: 1e4, threads: 1e4, energy: 1e4,
+      nearMisses: 1e4, closeCalls: 1e4, threads: 1e4, energy: 1e4, powers: 1e4,
     };
     const seen = new Set<string>();
     for (let day = 1; day <= 60; day += 1) {

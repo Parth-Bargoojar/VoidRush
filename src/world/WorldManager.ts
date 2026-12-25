@@ -123,7 +123,7 @@ export class WorldManager {
     this.eventCount = 0;
     this.tunnel.update(distanceCur);
     this.spawnDue(distanceCur);
-    this.energy.step(distanceCur, player);
+    this.energy.step(distanceCur, player, this.nextObstacleAt());
 
     for (let i = this.active.length - 1; i >= 0; i -= 1) {
       const obstacle = this.active[i]!;
@@ -169,6 +169,23 @@ export class WorldManager {
         this.factory.release(obstacle);
       }
     }
+  }
+
+  /** Run distance at which the next obstacle still to be cleared arrives. */
+  private nextObstacleAt(): number {
+    let next = Infinity;
+    for (const obstacle of this.active) {
+      if (obstacle.state === 'APPROACHING') next = Math.min(next, obstacle.zeroDistance);
+    }
+    return next;
+  }
+
+  /** Takes an obstacle out of the way, as a breaking shield does. */
+  remove(obstacleId: number): void {
+    const index = this.active.findIndex((obstacle) => obstacle.id === obstacleId);
+    if (index < 0) return;
+    this.factory.release(this.active[index]!);
+    this.active.splice(index, 1);
   }
 
   /**

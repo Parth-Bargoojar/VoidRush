@@ -30,7 +30,7 @@ const MINUTES = 5;
 const SEEDS = 10;
 const SECONDS = MINUTES * 60;
 const STEPS = Math.round(SECONDS / TIMING.FIXED_DT);
-const SAMPLE_EVERY = 600; // every 5 simulated seconds
+const SAMPLE_EVERY = 60; // every half second, enough to average out the course
 
 /**
  * Drift is only meaningful once difficulty has saturated within the current
@@ -62,6 +62,8 @@ const HUMAN: BotProfile = { reactionDelay: 0.15, jitter: 0.25, aimSpread: 0.7 };
 interface SeedResult {
   seed: number;
   runs: number;
+  /** An uninterrupted run ended early. Its clock cannot tell: slow motion holds it back. */
+  crashed: boolean;
   longestSurvival: number;
   meanSurvival: number;
   cleared: number;
@@ -177,6 +179,7 @@ function runSeed(seed: number, profile: BotProfile, restartOnCrash: boolean): Se
   return {
     seed,
     runs,
+    crashed: finished,
     longestSurvival,
     meanSurvival: survivalTotal / Math.max(1, runs),
     cleared,
@@ -226,7 +229,7 @@ function main(): void {
   // ---- Pass A: stability ---------------------------------------------------
   const stability = seeds.map((seed) => runSeed(seed, PRECISE, false));
   report('PASS A - resource stability (precise bot, uninterrupted runs)', stability, [
-    ['runs reaching 5 minutes', `${stability.filter((r) => r.longestSurvival >= SECONDS - 1).length} / ${SEEDS}`],
+    ['runs reaching 5 minutes', `${stability.filter((r) => !r.crashed).length} / ${SEEDS}`],
     ['mean survival', `${meanOf(stability, (r) => r.meanSurvival).toFixed(1)} s`],
     ['max active obstacles', `${maxOf(stability, (r) => r.maxActive)} (cap ${WORLD.MAX_ACTIVE_OBSTACLES})`],
     ['tunnel segments', `${maxOf(stability, (r) => r.maxSegments)} (fixed ${WORLD.SEGMENT_COUNT})`],
@@ -250,12 +253,12 @@ function main(): void {
 
   for (const r of stability) {
     check(
-      r.longestSurvival >= SECONDS - 1,
+      !r.crashed,
       `seed ${r.seed}: precise bot failed to survive the full run (${r.longestSurvival.toFixed(1)} s)`,
     );
     check(r.maxActive <= WORLD.MAX_ACTIVE_OBSTACLES, `seed ${r.seed}: active obstacles exceeded cap`);
     check(r.maxSegments === WORLD.SEGMENT_COUNT, `seed ${r.seed}: segment count drifted`);
-    check(r.steadySamples >= 8, `seed ${r.seed}: too few steady-state samples to judge drift`);
+    check(r.steadySamples >= 80, `seed ${r.seed}: too few steady-state samples to judge drift`);
 
     const drift =
       r.steadyFirstHalfActive === 0

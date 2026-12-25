@@ -35,6 +35,7 @@
 - ⚡ **Combo & Near-Miss Mechanics:** Precision reward system with proximity-based near-miss detection (+250 to +1,000 pts) and combo multipliers.
 - ❤️ **One Revive per Run:** Crash after 10 seconds or more and you can carry on once, keeping your score and speed.
 - 🔋 **Energy & Unlocks:** Steer for the green energy cells: they are pulled in, burst and fly to your counter. The big cores sit close to an obstacle's edge, and every fifth catch sets off a surge that pays extra. Spend energy on 4 extra tunnel themes and 4 light-streak styles, which can be tried on before buying. Looks only, never an advantage.
+- 🛡️ **Power-Ups:** Fly through a round badge to use it. The shield takes one crash and smashes the obstacle, the magnet pulls in all the energy ahead at double value for 10 seconds, and slow motion slows the tunnel but not your steering for 5 seconds.
 - 🎯 **Missions:** Three small goals at a time, so short runs still earn something. Finished ones are replaced with harder ones that pay more.
 - 📅 **Daily Challenge:** One course a day, the same for everyone, with a streak that raises the reward for each day in a row.
 - 💡 **Realistic Lighting:** Worn paint, bare steel and glowing edges lit by the tunnel's own lamps, with reflections, HDR bloom, filmic tone mapping and real anti-aliasing. Quality steps down by itself if a device's graphics card can't keep up.

@@ -16,8 +16,11 @@ import { preview } from 'vite';
 const CRAZYGAMES = process.argv.includes('crazygames');
 const OUT_DIR = path.resolve(CRAZYGAMES ? 'artifacts/progress-qa-crazygames' : 'artifacts/progress-qa');
 const PORT = CRAZYGAMES ? 4189 : 4188;
-/** Left unsteered, this run catches a cell in its first seconds and crashes after about 15 s. */
-const SEED = 13;
+/**
+ * Left unsteered, this run catches a cell in its first seconds and a shield at
+ * about 7 s, which takes the crash at about 10 s. The next, at 15 s, ends it.
+ */
+const SEED = 8478;
 
 const failures: string[] = [];
 const errors: string[] = [];
@@ -126,6 +129,16 @@ async function play(browser: Browser, size: Size): Promise<void> {
   await reached(page, 'PAUSED');
   await shoot('paused');
   await page.keyboard.press('p');
+  await page.waitForFunction('window.voidrushDiagnostics().shield === 1', undefined, { timeout: 20_000 });
+  await page.locator('.powers .power--shield').waitFor({ timeout: 2_000 });
+  await page.getByText('SHIELD: +1 LIFE').first().waitFor({ timeout: 2_000 });
+  check(true, 'a shield is caught, shown and explained');
+  await shoot('shield');
+  await page.waitForFunction('window.voidrushDiagnostics().shield === 0', undefined, { timeout: 20_000 });
+  check((await diag(page)).state === 'PLAYING', 'the shield takes a crash and the run goes on');
+  await page.getByText('SHIELD SAVED YOU').first().waitFor({ timeout: 2_000 });
+  await page.locator('.powers').waitFor({ state: 'detached', timeout: 2_000 });
+  check(true, 'which is said, and the shield is gone');
   await reached(page, 'GAME_OVER');
   const run = await diag(page);
   let saved = await stored(page);
